@@ -1,17 +1,10 @@
 use deps::{
-    anyhow::Result,
-    bytemuck, glam,
-    wgpu::{self, util::DeviceExt},
+    anyhow::{Error, Result},
+    glam, wgpu,
     winit::*,
 };
-use std::{borrow::Cow, path::Path};
-
-use crate::asset::{AssetManager, PlaintextFile};
-use model::Vertex;
-
-use self::model::ModelVertex;
-
 pub mod model;
+pub mod render_pass;
 pub mod transform;
 
 #[allow(dead_code)]
@@ -23,31 +16,13 @@ pub struct Renderer {
     wgpu_adapter: wgpu::Adapter,
     cmd_queue: wgpu::Queue,
     gpu_device: wgpu::Device,
-    layouts: BindGroupLayouts,
-    pipelines: Pipelines,
-    buffers: Buffers,
     clear_color: wgpu::Color,
     surface_size: glam::UVec2,
-}
-
-#[allow(dead_code)]
-struct BindGroupLayouts {
-    texture: wgpu::BindGroupLayout,
-}
-
-struct Pipelines {
-    main: wgpu::RenderPipeline,
-}
-
-struct Buffers {
-    vertex: wgpu::Buffer,
+    swapchain_format: wgpu::TextureFormat,
 }
 
 impl Renderer {
-    pub async fn new(
-        window: &window::Window,
-        asset_manager: &mut impl AssetManager,
-    ) -> Result<Self> {
+    pub async fn new(window: &window::Window) -> Result<Self> {
         let surface_size = {
             let window_size = window.inner_size();
             glam::uvec2(window_size.width, window_size.height)
@@ -64,7 +39,7 @@ impl Renderer {
                 compatible_surface: Some(&drawing_surface),
             })
             .await
-            .unwrap();
+            .ok_or_else(|| Error::msg("unable to request adapter"))?;
 
         let (gpu_device, cmd_queue) = wgpu_adapter
             .request_device(
@@ -76,80 +51,11 @@ impl Renderer {
                 },
                 None, // Trace path
             )
-            .await
-            .unwrap();
-
-        // - - setup pipeline
-
-        // let vertex_shader_source: PlaintextFile = asset_manager.get_asset(Path::new(""))?;
-        // let fragment_shader_source: PlaintextFile = asset_manager.get_asset(Path::new(""))?;
-        let shader_source: PlaintextFile =
-            asset_manager.get_asset(Path::new("shaders/shader.wgsl"))?;
-
-        let shader = gpu_device.create_shader_module(&wgpu::ShaderModuleDescriptor {
-            label: None,
-            source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(&shader_source.content[..])),
-            flags: wgpu::ShaderFlags::all(),
-        });
-
-        let layouts = BindGroupLayouts {
-            texture: gpu_device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStage::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            multisampled: false,
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStage::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler {
-                            comparison: false,
-                            filtering: true,
-                        },
-                        count: None,
-                    },
-                ],
-                label: Some("texture_bind_group_layout"),
-            }),
-        };
+            .await?;
 
         let swapchain_format = wgpu_adapter
             .get_swap_chain_preferred_format(&drawing_surface)
             .expect("unable to get preferred swapchain format");
-
-        let pipelines = Pipelines {
-            main: gpu_device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("Main Pipeline"),
-                layout: Some(
-                    &gpu_device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                        label: Some("Default Render Pipeline Layout"),
-                        bind_group_layouts: &[],
-                        push_constant_ranges: &[],
-                    }),
-                ),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: "vs_main",
-                    buffers: &[model::ModelVertex::desc()],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: "fs_main",
-                    targets: &[swapchain_format.clone().into()],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-            }),
-        };
 
         let swap_chain_desc = wgpu::SwapChainDescriptor {
             usage: wgpu::TextureUsage::RENDER_ATTACHMENT,
@@ -161,24 +67,6 @@ impl Renderer {
 
         let swap_chain = gpu_device.create_swap_chain(&drawing_surface, &swap_chain_desc);
 
-        let buffers = Buffers {
-            vertex: gpu_device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("vertex buffer"),
-                usage: wgpu::BufferUsage::VERTEX,
-                contents: bytemuck::cast_slice(&[
-                    ModelVertex {
-                        position: [0., 1., 0.].into(),
-                    },
-                    ModelVertex {
-                        position: [-1., -1., 0.].into(),
-                    },
-                    ModelVertex {
-                        position: [1., -1., 0.].into(),
-                    },
-                ]),
-            }),
-        };
-
         Ok(Self {
             wgpu_instance,
             swap_chain_desc,
@@ -187,37 +75,24 @@ impl Renderer {
             wgpu_adapter,
             gpu_device,
             cmd_queue,
-            layouts,
-            pipelines,
             clear_color: wgpu::Color {
                 ..Default::default()
             },
-            buffers,
             surface_size,
+            swapchain_format,
         })
     }
 
-    pub fn draw(&self) -> Result<(), wgpu::SwapChainError> {
+    pub fn draw(
+        &self,
+        passes: &mut [impl render_pass::RenderPass],
+    ) -> Result<(), wgpu::SwapChainError> {
         let frame = self.swap_chain.get_current_frame()?.output;
         let mut cmd_encoder = self
             .gpu_device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
-        {
-            let mut render_pass = cmd_encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Main pass"),
-                color_attachments: &[wgpu::RenderPassColorAttachmentDescriptor {
-                    attachment: &frame.view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(self.clear_color),
-                        store: true,
-                    },
-                }],
-                depth_stencil_attachment: None,
-            });
-            render_pass.set_pipeline(&self.pipelines.main);
-            render_pass.set_vertex_buffer(0, self.buffers.vertex.slice(..));
-            render_pass.draw(0..3, 0..1);
+        for pass in passes {
+            pass.draw(self, &mut cmd_encoder, &frame.view);
         }
         self.cmd_queue.submit(Some(cmd_encoder.finish()));
         Ok(())

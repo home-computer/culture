@@ -111,8 +111,13 @@ impl<'a> App<'a> {
             .build(&winint_event_loop)
             .unwrap();
 
-        let mut renderer = block_on(Renderer::new(&window, &mut self.asset_manager))
-            .expect("unable to create renderer");
+        let mut renderer = block_on(Renderer::new(&window)).expect("unable to create renderer");
+
+        let mut render_passes =
+            vec![
+                render_pass::MainRenderPass::new(&renderer, &mut self.asset_manager)
+                    .expect("unable to create main render pass"),
+            ];
 
         // thread::spawn(|| {});
         // loop {}
@@ -137,7 +142,7 @@ impl<'a> App<'a> {
                     }
                 }
             }
-            Event::RedrawRequested(..) => match renderer.draw() {
+            Event::RedrawRequested(..) => match renderer.draw(&mut render_passes[..]) {
                 Ok(_) => {}
                 // Recreate the swap_chain if lost
                 Err(wgpu::SwapChainError::Lost) => renderer.resize_window(window.inner_size()),
