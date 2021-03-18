@@ -10,22 +10,23 @@ anyhow = "1.0"
 rand = "0.8"
 ron = "0.6"
 serde = {version = "1", features = ["derive"]}
-bytemuck = { version = "1.5", features  = ["derive"] }
+# bytemuck = { version = "1.5", features  = ["derive"] }
+bytemuck = {path = "../../../bytemuck", features  = ["derive", "proc-macro-crate"] }
 wgpu = { git = "https://github.com/gfx-rs/wgpu-rs", rev = '96ca1e41dd4ede12bcb3220712ab5c8c2fd688ad' }
 tracing = "0.1"
 tracing-subscriber = "0.2.0"
 futures = "0.3"
-glam = { version = "0.13.0", features = ["bytemuck"] }
+glam = { path = "../../../glam-rs", features = ["bytemuck"] }
 winit = { version = "0.24.0" }
 smartstring = "0.2"
 # image = "0.3"
-
-
 
 # [build-dependencies]
 shaderc = "0.7"
 glob = "0.3"
 
+#[patch.crates-io]
+#bytemuck = {path = "../../../bytemuck" }
 
 # [dependencies.bevy]
 # version = "0.4"

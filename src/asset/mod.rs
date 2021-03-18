@@ -40,7 +40,7 @@ impl Asset for U8Array {
     fn new_from_file(file: &mut fs::File) -> Self {
         let mut content = Vec::new();
         file.read_to_end(&mut content).unwrap();
-        Self { content: content }
+        Self { content }
     }
 }
 

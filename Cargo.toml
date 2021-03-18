@@ -11,5 +11,5 @@ members = ["crates/*"]
 default = ["dylink"]
 
 [dependencies]
-dylink = {path = "crates/dylink", optional = true }
-deps = {path = "crates/deps"}
+dylink = { path = "crates/dylink", optional = true }
+deps = { path = "crates/deps" }

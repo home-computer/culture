@@ -5,13 +5,10 @@ pub trait Vertex {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, bytemuck::Zeroable, bytemuck::Pod)]
 pub struct ModelVertex {
     pub position: glam::Vec3,
 }
-unsafe impl bytemuck::Zeroable for ModelVertex {}
-unsafe impl bytemuck::Pod for ModelVertex {}
-
 impl Vertex for ModelVertex {
     fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
         wgpu::VertexBufferLayout {
