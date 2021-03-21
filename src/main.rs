@@ -1,3 +1,5 @@
+#![feature(specialization)]
+
 #[cfg(feature = "dylink")]
 #[allow(unused_imports)]
 #[allow(clippy::single_component_path_imports)]
@@ -26,7 +28,9 @@ use std::{
 };
 
 pub mod asset;
+pub mod ecs;
 pub mod renderer;
+// pub mod math;
 
 fn main() -> anyhow::Result<()> {
     // a builder for `FmtSubscriber`.

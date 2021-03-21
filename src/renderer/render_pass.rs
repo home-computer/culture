@@ -29,6 +29,7 @@ pub struct VertexBuffer {
     pub label: Option<String>,
     pub slot: u32,
     pub buffer: RwArc<wgpu::Buffer>,
+    // pub count: u32,
 }
 pub struct MainRenderPass {
     pipelines: Pipelines,
