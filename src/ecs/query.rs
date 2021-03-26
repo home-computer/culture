@@ -1,9 +1,6 @@
 use std::{collections::HashSet, marker::PhantomData};
 
-use super::{
-    archetype::{ArchetypeStore, EntitiesW1C},
-    component::{ComponentId, IdentifiedComponent},
-};
+use super::component::{ComponentId, IdentifiedComponent};
 
 /* pub trait Query<T>: IdentifiedComponentSet {
     fn get_archetype_storage() -> Box<dyn ArchetypeStore<Components = T>> {

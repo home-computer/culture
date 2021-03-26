@@ -1,10 +1,14 @@
-#![allow(unused_parens)]
+/* #![allow(unused_parens)]
 
-use deps::smartstring::alias::String;
+use deps::{
+    downcast_rs::{impl_downcast, Downcast},
+    smartstring::alias::String,
+};
 
 use std::{
     collections::{hash_map::DefaultHasher, HashMap, HashSet},
     hash::{Hash, Hasher},
+    ops::DerefMut,
 };
 
 use super::{
@@ -111,16 +115,22 @@ impl ArchetypeMaster {
             ..Default::default()
         }
     }
+    pub fn add_entity<T: Component>(&mut self, entity: Entity, components: T) {
+        todo!();
+    }
 }
 
-pub use archetype_store::*;
+pub trait ArchetypeStore: Downcast {
+    type Layout: Component;
+    fn add_entity(&mut self, entity: Entity, components: Self::Layout);
+}
+impl_downcast!(ArchetypeStore assoc Layout where Layout: Component);
+
+pub use archetype_stores::*;
 #[allow(clippy::clippy::new_without_default)]
-mod archetype_store {
+mod archetype_stores {
     use super::*;
 
-    pub trait ArchetypeStore {
-        type Layout: Component;
-    }
     macro_rules! impl_common_archetype_store_methods {
         ($t:ty) => {
             pub fn new() -> Self {
@@ -129,7 +139,11 @@ mod archetype_store {
         };
     }
     macro_rules! impl_common_archetype_store_trait_methods {
-        ($t:ty) => {};
+        ($t:ty) => {
+            fn add_entity(&mut self, entity: Entity, components: Self::Layout) {
+                self.entities.push((entity, components));
+            }
+        };
     }
     macro_rules! impl_common_archetype_store_traits {
         ($t:ty) => {
@@ -145,7 +159,7 @@ mod archetype_store {
     mod entity_w0c {
         use super::*;
         pub struct EntitiesW0C {
-            entities: Vec<Entity>,
+            entities: Vec<(Entity, ())>,
         }
         impl EntitiesW0C {
             impl_common_archetype_store_methods!(EntitiesW0C);
@@ -219,3 +233,4 @@ mod test {
         );
     }
 }
+ */

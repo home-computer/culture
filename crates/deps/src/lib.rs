@@ -1,11 +1,14 @@
 pub use anyhow;
-pub use bevy_core;
 pub use bytemuck;
+pub use downcast_rs;
 pub use futures;
 pub use glam;
+pub use gltf;
+pub use parking_lot;
 pub use rand;
 pub use ron;
 pub use serde;
+pub use smallvec;
 pub use smartstring;
 pub use tracing;
 pub use tracing_subscriber;

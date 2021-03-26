@@ -20,5 +20,6 @@ glam = { path = "../../../glam-rs", features = ["bytemuck","serde"] }
 winit = { version = "0.24.0" }
 smartstring = "0.2"
 gltf = {version = "0.15", features = ["names"]}
-bevy_core = {path = "../../../bevy/crates/bevy_core" }
-# image = "0.3"
+downcast-rs = "1.2"
+parking_lot = { version = "0.11", features = ["nightly"] }
+smallvec = "1.6"

@@ -1,4 +1,5 @@
 #![feature(specialization)]
+#![feature(alloc_layout_extra)]
 
 #[cfg(feature = "dylink")]
 #[allow(unused_imports)]
