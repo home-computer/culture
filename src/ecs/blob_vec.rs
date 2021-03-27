@@ -23,10 +23,6 @@ pub fn get_drop_fn<T>() -> unsafe fn(*mut u8) {
 }
 
 impl BlobVec {
-    pub fn new<T>() -> Self {
-        Self::new_from_layout(Layout::new::<T>(), get_drop_fn::<T>())
-    }
-
     pub fn new_from_layout(layout: Layout, drop_fn: unsafe fn(*mut u8)) -> Self {
         Self::new_from_layout_with_capacity(layout, 0, drop_fn)
     }
@@ -237,9 +233,10 @@ impl BlobVec {
 impl Drop for BlobVec {
     fn drop(&mut self) {
         self.clear();
-        if self.item_layout.size() > 0 {
+        if self.capacity > 0 && self.item_layout.size() > 0 {
             let (array_layout, _) = self.item_layout.repeat(self.capacity).unwrap();
             unsafe { std::alloc::dealloc(self.data.as_ptr(), array_layout) }
+            println!("- - - - - marker -- - - - - {:?}", self.capacity);
         }
     }
 }
@@ -366,7 +363,6 @@ mod tests {
                 assert_eq!(blob_vec.len(), 2);
                 assert_eq!(blob_vec.capacity(), 3);
 
-                println!(" - - - -  marker - - - - -");
                 let value = swap_remove::<Foo>(&mut blob_vec, 0);
                 assert_eq!(foo1, value);
                 assert_eq!(blob_vec.len(), 1);
