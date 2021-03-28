@@ -6,6 +6,10 @@
 - [x] Cameras
 - [ ] Transforms
 - [ ] Normal maps
+- [ ] ecs `:(`
+  - [ ] archetypes
+  - [ ] queries
+  - [ ] fn systems
 
 ## To-do later
 

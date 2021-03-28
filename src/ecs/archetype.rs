@@ -1,57 +1,15 @@
-/* #![allow(unused_parens)]
-
-use deps::{
-    downcast_rs::{impl_downcast, Downcast},
-    smartstring::alias::String,
-};
-
 use std::{
     collections::{hash_map::DefaultHasher, HashMap, HashSet},
     hash::{Hash, Hasher},
+    mem::ManuallyDrop,
     ops::DerefMut,
 };
 
 use super::{
-    component::{Component, ComponentId},
+    blob_vec::BlobVec,
+    component::{Component, ComponentBundle, ComponentDesc, ComponentId},
     Entity,
 };
-
-pub trait Archetype {
-    type Layout: Component;
-    fn get_hash() -> ArchetypeHash {
-        ArchetypeHash::new_from_hashset(&Self::get_component_set())
-    }
-    fn get_component_set() -> HashSet<ComponentId>;
-    fn make_store() -> Box<dyn ArchetypeStore<Layout = Self::Layout>>;
-}
-
-impl<C1: Component> Archetype for (C1) {
-    default type Layout = (C1);
-
-    default fn get_component_set() -> HashSet<ComponentId> {
-        HashSet::with_capacity(0)
-    }
-
-    default fn make_store() -> Box<dyn ArchetypeStore<Layout = Self::Layout>> {
-        Box::new(EntitiesW1C::new())
-    }
-}
-
-impl<C1, C2> Archetype for (C1, C2)
-where
-    C1: Component,
-    C2: Component,
-{
-    type Layout = (C1, C2);
-
-    fn get_component_set() -> HashSet<ComponentId> {
-        HashSet::with_capacity(0)
-    }
-
-    fn make_store() -> Box<dyn ArchetypeStore<Layout = Self::Layout>> {
-        Box::new(EntitiesW2C::new())
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ArchetypeHash(u64);
@@ -85,28 +43,169 @@ impl ArchetypeHash {
     }
 }
 
+#[derive(Clone)]
 pub struct ArchetypeDesc {
     id: ArchetypeHash,
-    name: String,
+    // name: String,
     registered_components: HashSet<ComponentId>,
 }
 
 impl ArchetypeDesc {
+    pub fn new_from_hashset(components: HashSet<ComponentId>) -> Self {
+        Self {
+            id: ArchetypeHash::new_from_hashset(&components),
+            registered_components: components,
+        }
+    }
+
     pub fn id(&self) -> ArchetypeHash {
         self.id
-    }
-    pub fn name(&self) -> &String {
-        &self.name
     }
     pub fn registered_components(&self) -> &HashSet<ComponentId> {
         &self.registered_components
     }
 }
 
+pub struct ArchetypeStorage {
+    // desc: ArchetypeDesc,
+    entts: Vec<Entity>,
+    columns: HashMap<ComponentId, ArchetypeColumn>,
+}
+
+impl ArchetypeStorage {
+    pub fn len(&self) -> usize {
+        self.entts.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn new(
+        components: &HashSet<ComponentId>,
+        component_descs: &HashMap<ComponentId, ComponentDesc>,
+    ) -> Self {
+        Self {
+            entts: vec![],
+            columns: components
+                .iter()
+                .map(|id| {
+                    (
+                        *id,
+                        ArchetypeColumn::new_from_desc(
+                            component_descs
+                                .get(&id)
+                                .expect("unrecognized component type "),
+                        ),
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    pub fn add_entity(&mut self, entity: Entity, components: impl ComponentBundle) {
+        self.entts.push(entity);
+        let mut components = components;
+        for ii in 0..components.len() {
+            let (component_id, component) = components.get_at(ii);
+            let storage = self
+                .columns
+                .get_mut(&component_id)
+                .expect("unrecongnized component type sent to archetype");
+            unsafe {
+                storage.push_untyped(component);
+            }
+        }
+    }
+
+    pub fn get_column(&self, component_id: ComponentId) -> Option<&ArchetypeColumn> {
+        self.columns.get(&component_id)
+    }
+    pub fn get_column_mut(&mut self, component_id: ComponentId) -> Option<&mut ArchetypeColumn> {
+        self.columns.get_mut(&component_id)
+    }
+}
+
+pub struct ArchetypeColumn {
+    component_id: ComponentId,
+    vector: BlobVec,
+}
+
+impl ArchetypeColumn {
+    pub fn len(&self) -> usize {
+        self.vector.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.vector.len() == 0
+    }
+
+    pub fn new_from_desc(component_desc: &ComponentDesc) -> Self {
+        Self {
+            component_id: component_desc.id,
+            vector: BlobVec::new_from_layout(component_desc.layout, component_desc.drop_fn),
+        }
+    }
+
+    /// Inserts the given `component` under the given `entity`. If there already was another
+    /// component under the `entity`, it returns that.
+    ///
+    /// # Safety
+    ///
+    /// It is the responsibility of the caller to ensure T is of type used to initialize the
+    /// storage.
+    pub unsafe fn push<T: Component>(&mut self, component: T) {
+        debug_assert!(ComponentId::of::<T>() == self.component_id);
+        let mut component = ManuallyDrop::new(component);
+        self.push_untyped((component.deref_mut() as *mut T).cast())
+    }
+
+    /// Adds component to the end of the vector.
+    ///
+    /// # Safety
+    ///
+    /// It is the responsibility of the caller to ensure the component is of the type
+    /// used to initialize the storage.
+    pub unsafe fn push_untyped(&mut self, component: *mut u8) {
+        let idx = self.vector.push_uninit();
+        self.vector.set_unchecked(idx, component);
+    }
+
+    /// # Panics
+    /// If the given index is out of bound.
+    ///
+    /// # Safety
+    ///
+    /// It is the responsibility of the caller to ensure T is of type used to initialize the
+    /// storage.
+    pub unsafe fn get_at_index<T: Component>(&self, idx: usize) -> &T {
+        debug_assert!(ComponentId::of::<T>() == self.component_id);
+        if idx >= self.len() {
+            panic!("index is out of bounds.");
+        }
+        let raw_ptr: *mut T = self.vector.get_unchecked(idx).cast();
+        &(*raw_ptr)
+    }
+
+    /// # Panics
+    /// If the given index is out of bound.
+    ///
+    /// # Safety
+    ///
+    /// It is the responsibility of the caller to ensure T is of type used to initialize the
+    /// storage.
+    pub unsafe fn get_at_index_mut<T: Component>(&mut self, idx: usize) -> &mut T {
+        debug_assert!(ComponentId::of::<T>() == self.component_id);
+        if idx >= self.len() {
+            panic!("index is out of bounds.");
+        }
+        let raw_ptr: *mut T = self.vector.get_unchecked(idx).cast();
+        &mut (*raw_ptr)
+    }
+}
+
 #[derive(Default)]
 pub struct ArchetypeMaster {
     archetype_descs: HashMap<ArchetypeHash, ArchetypeDesc>,
-    archetype_stores: HashMap<ArchetypeHash, Box<dyn ArchetypeStore<Layout = dyn Component>>>,
+    archetype_storages: HashMap<ArchetypeHash, ArchetypeStorage>,
 }
 
 impl ArchetypeMaster {
@@ -115,114 +214,36 @@ impl ArchetypeMaster {
             ..Default::default()
         }
     }
-    pub fn add_entity<T: Component>(&mut self, entity: Entity, components: T) {
-        todo!();
-    }
-}
-
-pub trait ArchetypeStore: Downcast {
-    type Layout: Component;
-    fn add_entity(&mut self, entity: Entity, components: Self::Layout);
-}
-impl_downcast!(ArchetypeStore assoc Layout where Layout: Component);
-
-pub use archetype_stores::*;
-#[allow(clippy::clippy::new_without_default)]
-mod archetype_stores {
-    use super::*;
-
-    macro_rules! impl_common_archetype_store_methods {
-        ($t:ty) => {
-            pub fn new() -> Self {
-                Self { entities: vec![] }
-            }
-        };
-    }
-    macro_rules! impl_common_archetype_store_trait_methods {
-        ($t:ty) => {
-            fn add_entity(&mut self, entity: Entity, components: Self::Layout) {
-                self.entities.push((entity, components));
-            }
-        };
-    }
-    macro_rules! impl_common_archetype_store_traits {
-        ($t:ty) => {
-            impl Default for $t {
-                fn default() -> Self {
-                    Self::new()
-                }
-            }
-        };
+    pub fn set_archetype(&mut self, desc: ArchetypeDesc, storage: ArchetypeStorage) {
+        self.archetype_storages.insert(desc.id, storage);
+        self.archetype_descs.insert(desc.id, desc);
     }
 
-    pub use entity_w0c::*;
-    mod entity_w0c {
-        use super::*;
-        pub struct EntitiesW0C {
-            entities: Vec<(Entity, ())>,
-        }
-        impl EntitiesW0C {
-            impl_common_archetype_store_methods!(EntitiesW0C);
-        }
-        impl_common_archetype_store_traits!(EntitiesW0C);
-        impl ArchetypeStore for EntitiesW0C {
-            type Layout = ();
-            impl_common_archetype_store_trait_methods!(EntitiesW0C);
-        }
+    pub fn get_archetype(
+        &self,
+        hash: ArchetypeHash,
+    ) -> Option<(&ArchetypeDesc, &ArchetypeStorage)> {
+        (self.archetype_descs.get(&hash)).zip(self.archetype_storages.get(&hash))
     }
-
-    pub use entity_w1c::*;
-    mod entity_w1c {
-        use super::*;
-        pub struct EntitiesW1C<C1: Component> {
-            entities: Vec<(Entity, (C1))>,
-        }
-        impl<C1: Component> EntitiesW1C<C1> {
-            impl_common_archetype_store_methods!(EntitiesW0C);
-        }
-        impl<C1> ArchetypeStore for EntitiesW1C<C1>
-        where
-            C1: Component,
-        {
-            type Layout = (C1);
-            impl_common_archetype_store_trait_methods!(EntitiesW1C);
-        }
-    }
-
-    pub use entity_w2c::*;
-    mod entity_w2c {
-        use super::*;
-
-        pub struct EntitiesW2C<C1, C2>
-        where
-            C1: Component,
-            C2: Component,
-        {
-            entities: Vec<(Entity, (C1, C2))>,
-        }
-        impl<C1, C2> EntitiesW2C<C1, C2>
-        where
-            C1: Component,
-            C2: Component,
-        {
-            impl_common_archetype_store_methods!(EntitiesW0C);
-        }
-
-        impl<C1, C2> ArchetypeStore for EntitiesW2C<C1, C2>
-        where
-            C1: Component,
-            C2: Component,
-        {
-            type Layout = (C1, C2);
-            impl_common_archetype_store_trait_methods!(EntitiesW2C);
-        }
+    pub fn get_archetype_mut(
+        &mut self,
+        hash: ArchetypeHash,
+    ) -> Option<(&mut ArchetypeDesc, &mut ArchetypeStorage)> {
+        (self.archetype_descs.get_mut(&hash)).zip(self.archetype_storages.get_mut(&hash))
     }
 }
 
 #[cfg(test)]
-mod test {
-    use super::*;
+mod tests {
+    use crate::ecs::query::IdentifiedComponentSet;
 
+    #[derive(Debug, PartialEq, Eq, Clone)]
+    struct Vel(u32, u32);
+
+    #[derive(Debug, PartialEq, Eq, Clone)]
+    struct Pos(u64, u64);
+
+    use super::*;
     #[test]
     fn archetype_hash_new_ignores_ordering() {
         struct A;
@@ -232,5 +253,35 @@ mod test {
             ArchetypeHash::new(&[ComponentId::of::<B>(), ComponentId::of::<A>()])
         );
     }
+
+    #[test]
+    fn add_entity() {
+        let entity_1 = Entity(1);
+        let entity_1_components = (Pos(1, 2), Vel(3, 4));
+
+        let component_id_set = <(Pos, Vel)>::get_component_id_set();
+
+        // let archetype_desc = ArchetypeDesc::new_from_hashset(component_id_set);
+        let component_descs = (&[
+            (ComponentId::of::<Pos>(), ComponentDesc::of::<Pos>()),
+            (ComponentId::of::<Vel>(), ComponentDesc::of::<Vel>()),
+        ][..])
+            .into_iter()
+            .cloned()
+            .collect();
+
+        let mut storage = ArchetypeStorage::new(&component_id_set, &component_descs);
+        storage.add_entity(entity_1, entity_1_components.clone());
+
+        assert_eq!(storage.len(), 1);
+        let pos_storage = storage.columns.get(&ComponentId::of::<Pos>()).unwrap();
+        let vel_storage = storage.columns.get(&ComponentId::of::<Vel>()).unwrap();
+        assert_eq!(pos_storage.len(), 1);
+        assert_eq!(vel_storage.len(), 1);
+
+        unsafe {
+            assert_eq!(pos_storage.get_at_index::<Pos>(0), &entity_1_components.0);
+            assert_eq!(vel_storage.get_at_index::<Vel>(0), &entity_1_components.1);
+        }
+    }
 }
- */

@@ -63,6 +63,11 @@ impl BlobVec {
     // fn get_item(idx: usize) -> *const u8 {}
 
     #[inline]
+    pub fn item_layout(&self) -> Layout {
+        self.item_layout
+    }
+
+    #[inline]
     pub fn len(&self) -> usize {
         self.len
     }
@@ -171,7 +176,6 @@ impl BlobVec {
             self.item_layout.size(),
         );
         std::ptr::copy(value, self.get_unchecked(index), self.item_layout.size());
-        self.len -= 1;
         swap_cache
     }
 
@@ -236,7 +240,6 @@ impl Drop for BlobVec {
         if self.capacity > 0 && self.item_layout.size() > 0 {
             let (array_layout, _) = self.item_layout.repeat(self.capacity).unwrap();
             unsafe { std::alloc::dealloc(self.data.as_ptr(), array_layout) }
-            println!("- - - - - marker -- - - - - {:?}", self.capacity);
         }
     }
 }

@@ -1,6 +1,6 @@
 use deps::smartstring::alias::String;
 
-use std::{alloc::Layout, any::type_name, collections::HashMap};
+use std::{alloc::Layout, any::type_name, collections::HashMap, mem::ManuallyDrop, ops::DerefMut};
 
 use super::{
     blob_vec::{get_drop_fn, BlobVec},
@@ -13,11 +13,8 @@ impl<T> Component for T where T: Send + Sync + 'static {}
 pub trait IdentifiedComponent: Component {
     fn get_component_id() -> Option<ComponentId>;
 }
-impl<T> IdentifiedComponent for T
-where
-    T: Component,
-{
-    fn get_component_id() -> Option<ComponentId> {
+impl<T: Component> IdentifiedComponent for T {
+    default fn get_component_id() -> Option<ComponentId> {
         Some(ComponentId::of::<T>())
     }
 }
@@ -50,6 +47,13 @@ pub struct ComponentStorage {
 }
 
 impl ComponentStorage {
+    pub fn len(&self) -> usize {
+        self.vector.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.vector.len() == 0
+    }
+
     pub fn new_from_desc(component_desc: ComponentDesc) -> Self {
         Self {
             vector: BlobVec::new_from_layout(component_desc.layout, component_desc.drop_fn),
@@ -72,8 +76,8 @@ impl ComponentStorage {
     /// It is the responsibility of the caller to ensure T is of type used to initialize the
     /// storage.
     pub unsafe fn insert<T: Component>(&mut self, entity: Entity, component: T) -> Option<T> {
-        let mut component = component;
-        self.insert_untyped(entity, (&mut component as *mut T).cast())
+        let mut component = ManuallyDrop::new(component);
+        self.insert_untyped(entity, (component.deref_mut() as *mut T).cast())
             .map(|ptr| ptr.cast::<T>().read())
     }
 
@@ -132,7 +136,7 @@ impl ComponentStorage {
     ///
     /// It is the responsibility of the caller to ensure T is of type used to initialize the
     /// storage.
-    pub unsafe fn get_for_entity_mut<T: Component>(&self, entity: Entity) -> Option<&mut T> {
+    pub unsafe fn get_for_entity_mut<T: Component>(&mut self, entity: Entity) -> Option<&mut T> {
         debug_assert!(ComponentId::of::<T>() == self.component_desc.id);
         self.entity2comp_map.get(&entity).map(|idx| {
             if *idx >= self.vector.len() {
@@ -141,7 +145,8 @@ impl ComponentStorage {
                     entity
                 );
             }
-            &mut *self.vector.get_unchecked(*idx).cast()
+            let raw_ptr: *mut T = self.vector.get_unchecked(*idx).cast();
+            &mut (*raw_ptr)
         })
     }
 
@@ -157,7 +162,8 @@ impl ComponentStorage {
         if idx >= self.vector.len() {
             panic!("index is out of bounds.");
         }
-        *self.vector.get_unchecked(idx).cast()
+        let raw_ptr: *mut T = self.vector.get_unchecked(idx).cast();
+        &(*raw_ptr)
     }
 
     /// # Panics
@@ -172,7 +178,8 @@ impl ComponentStorage {
         if idx >= self.vector.len() {
             panic!("index is out of bounds.");
         }
-        &mut *self.vector.get_unchecked(idx).cast()
+        let raw_ptr: *mut T = self.vector.get_unchecked(idx).cast();
+        &mut (*raw_ptr)
     }
 }
 
@@ -254,7 +261,7 @@ mod comp_bundle_implementations {
 
 #[derive(Default)]
 pub struct ComponentMaster {
-    registered_components: HashMap<ComponentId, ComponentDesc>,
+    pub registered_components: HashMap<ComponentId, ComponentDesc>,
     storages: HashMap<ComponentId, ComponentStorage>,
 }
 
@@ -283,7 +290,7 @@ impl ComponentMaster {
         }
     }
 
-    pub fn get_storage<T: Component>(&mut self) -> Option<&ComponentStorage> {
+    pub fn get_storage<T: Component>(&self) -> Option<&ComponentStorage> {
         self.storages.get(&ComponentId::of::<T>())
     }
 
@@ -301,7 +308,7 @@ mod test {
     struct Vel(u32, u32);
 
     #[derive(Debug, PartialEq, Eq, Clone)]
-    struct Pos(u32, u32);
+    struct Pos(u64, u64);
 
     #[test] // works
     fn test_to_mut_u8() {
@@ -351,7 +358,9 @@ mod test {
 
         // let entity1 = Entity(2);
     }
+
     #[test]
+    #[allow(unused_parens)]
     fn single_tuple_type_id_equivalence_test() {
         let id_1 = ComponentId::of::<Pos>();
         let id_2 = ComponentId::of::<(Pos)>();
@@ -375,23 +384,44 @@ mod test {
         component_master.register_component::<Vel>();
 
         let entity_1 = Entity(1);
+        let entity_2 = Entity(2);
         let comp_1 = Pos(4, 5);
+        let comp_2 = Vel(6, 7);
 
+        component_master.add_components_for_entity(entity_1, comp_1.clone());
+        // replace component
         component_master.add_components_for_entity(entity_1, comp_1.clone());
 
         unsafe {
             let pos_storage = component_master.get_storage::<Pos>().unwrap();
-
-            println!(
-                "{:?}",
-                pos_storage.vector.get_unchecked(0).cast::<Pos>().read()
-            );
-
+            assert_eq!(pos_storage.len(), 1);
             assert_eq!(
                 pos_storage.get_for_entity::<Pos>(entity_1).unwrap(),
                 &comp_1
             );
         }
+
+        component_master.add_components_for_entity(entity_2, (comp_1.clone(), comp_2.clone()));
+
+        unsafe {
+            let pos_storage = component_master.get_storage::<Pos>().unwrap();
+            let vel_storage = component_master.get_storage::<Vel>().unwrap();
+
+            assert_eq!(pos_storage.len(), 2);
+            assert_eq!(
+                pos_storage.get_for_entity::<Pos>(entity_1).unwrap(),
+                &comp_1
+            );
+            assert_eq!(
+                pos_storage.get_for_entity::<Pos>(entity_2).unwrap(),
+                &comp_1
+            );
+            assert_eq!(
+                vel_storage.get_for_entity::<Vel>(entity_2).unwrap(),
+                &comp_2
+            );
+        }
+
         // component_master.storages.
 
         // let entity1 = Entity(2);

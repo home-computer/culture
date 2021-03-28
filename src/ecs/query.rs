@@ -8,20 +8,29 @@ use super::component::{ComponentId, IdentifiedComponent};
     }
 }
  */
-pub trait IdentifiedComponentSet: IdentifiedComponent {
-    fn get_component_id_set() -> HashSet<ComponentId> {
-        if let Some(id) = Self::get_component_id() {
-            let mut set = HashSet::with_capacity(1);
-            set.insert(id);
-            set
-        } else {
-            HashSet::with_capacity(0)
-        }
+pub trait IdentifiedComponentSet {
+    fn get_component_id_set_from_value<T: IdentifiedComponentSet>(
+        _value: &T,
+    ) -> HashSet<ComponentId> {
+        T::get_component_id_set()
     }
+    fn get_component_id_set() -> HashSet<ComponentId>;
 }
 
 mod identified_component_set_implementations {
     use super::*;
+
+    impl<C1: IdentifiedComponent> IdentifiedComponentSet for C1 {
+        default fn get_component_id_set() -> HashSet<ComponentId> {
+            if let Some(id) = Self::get_component_id() {
+                let mut set = HashSet::with_capacity(1);
+                set.insert(id);
+                set
+            } else {
+                HashSet::with_capacity(0)
+            }
+        }
+    }
 
     impl<C1, C2> IdentifiedComponentSet for (C1, C2)
     where
