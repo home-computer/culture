@@ -1,9 +1,13 @@
 use std::{
     collections::{hash_map::DefaultHasher, HashMap, HashSet},
     hash::{Hash, Hasher},
+    marker::PhantomData,
     mem::ManuallyDrop,
     ops::DerefMut,
+    sync::{Arc, RwLock},
 };
+
+use crate::RwArc;
 
 use super::{
     blob_vec::BlobVec,
@@ -200,12 +204,80 @@ impl ArchetypeColumn {
         let raw_ptr: *mut T = self.vector.get_unchecked(idx).cast();
         &mut (*raw_ptr)
     }
+    pub fn iter<T: Component>(&self) -> ArchetypeColumnIter<'_, T> {
+        ArchetypeColumnIter::new(self)
+    }
+}
+
+/* pub struct ArchetypeIter<'a, T> {
+    storage: &'a ArchetypeStorage,
+    index: usize,
+    phantom: PhantomData<T>,
+}
+impl<'a, T> ArchetypeIter<'a, T> {
+    fn new(storage: &'a ArchetypeStorage) -> Self {
+        Self {
+            storage,
+            index: 0,
+            phantom: PhantomData,
+        }
+    }
+}
+
+impl<'a, C1, C2> Iterator for ArchetypeIter<'a, (C1, C2)>
+where
+    C1: IdentifiedComponent,
+    C2: IdentifiedComponent,
+{
+    type Item = (C1, C2);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.index < self.storage.len() {
+            unsafe {
+                let item = self.storage.get_at_index::<T>(self.index);
+                Some(*item)
+            }
+        } else {
+            None
+        }
+    }
+} */
+
+pub struct ArchetypeColumnIter<'a, T> {
+    column: &'a ArchetypeColumn,
+    index: usize,
+    phantom: PhantomData<T>,
+}
+impl<'a, T> ArchetypeColumnIter<'a, T> {
+    fn new(column: &'a ArchetypeColumn) -> Self {
+        Self {
+            column,
+            index: 0,
+            phantom: PhantomData,
+        }
+    }
+}
+
+impl<T: Component> Iterator for ArchetypeColumnIter<'_, T> {
+    type Item = T;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        /* if self.index < self.column.len() {
+            unsafe {
+                let item = self.column.get_at_index::<T>(self.index);
+                Some(item)
+            }
+        } else {
+            None
+        } */
+        todo!()
+    }
 }
 
 #[derive(Default)]
 pub struct ArchetypeMaster {
     archetype_descs: HashMap<ArchetypeHash, ArchetypeDesc>,
-    archetype_storages: HashMap<ArchetypeHash, ArchetypeStorage>,
+    archetype_storages: HashMap<ArchetypeHash, RwArc<ArchetypeStorage>>,
 }
 
 impl ArchetypeMaster {
@@ -215,21 +287,46 @@ impl ArchetypeMaster {
         }
     }
     pub fn set_archetype(&mut self, desc: ArchetypeDesc, storage: ArchetypeStorage) {
-        self.archetype_storages.insert(desc.id, storage);
+        self.archetype_storages
+            .insert(desc.id, Arc::new(RwLock::new(storage)));
         self.archetype_descs.insert(desc.id, desc);
     }
 
     pub fn get_archetype(
         &self,
         hash: ArchetypeHash,
-    ) -> Option<(&ArchetypeDesc, &ArchetypeStorage)> {
-        (self.archetype_descs.get(&hash)).zip(self.archetype_storages.get(&hash))
+    ) -> Option<(&ArchetypeDesc, RwArc<ArchetypeStorage>)> {
+        (self.archetype_descs.get(&hash)).zip(self.archetype_storages.get(&hash).cloned())
     }
     pub fn get_archetype_mut(
         &mut self,
         hash: ArchetypeHash,
-    ) -> Option<(&mut ArchetypeDesc, &mut ArchetypeStorage)> {
-        (self.archetype_descs.get_mut(&hash)).zip(self.archetype_storages.get_mut(&hash))
+    ) -> Option<(&mut ArchetypeDesc, RwArc<ArchetypeStorage>)> {
+        (self.archetype_descs.get_mut(&hash)).zip(
+            self.archetype_storages
+                .get_mut(&hash)
+                .map(|arc| arc.clone()),
+        )
+    }
+
+    pub fn get_archetypes_that_inlcude(
+        &self,
+        comp_set: &HashSet<ComponentId>,
+    ) -> Vec<RwArc<ArchetypeStorage>> {
+        let mut out = vec![];
+        for (hash, desc) in self.archetype_descs.iter() {
+            if desc.registered_components.is_superset(&comp_set) {
+                out.push(hash);
+            }
+        }
+        out.into_iter()
+            .map(|hash| {
+                self.archetype_storages
+                    .get(&hash)
+                    .cloned()
+                    .expect("this shouldn't happen")
+            })
+            .collect()
     }
 }
 

@@ -102,6 +102,7 @@ fn fs_main() -> [[location(0)]] vec4<f32> {
     });
     Ok(())
 } */
+
 pub type RwArc<T> = Arc<RwLock<T>>;
 
 #[allow(dead_code)]

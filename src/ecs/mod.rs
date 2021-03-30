@@ -40,7 +40,7 @@ impl PerfumeMaster {
             }
         };
         let entt = self.entity_master.new_entity(archetype_hash);
-        storage.add_entity(entt, components);
+        storage.write().unwrap().add_entity(entt, components);
     }
 }
 
