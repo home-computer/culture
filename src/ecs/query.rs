@@ -15,6 +15,7 @@ where
     fn iter(&self) -> Box<dyn Iterator<Item = T> + '_>;
 }
 
+#[allow(dead_code)]
 pub struct SimpleQuery<T>
 where
     T: IdentifiedComponentSet,

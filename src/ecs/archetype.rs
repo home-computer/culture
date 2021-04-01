@@ -1,10 +1,12 @@
+use deps::parking_lot::RwLock;
+
 use std::{
     collections::{hash_map::DefaultHasher, HashMap, HashSet},
     hash::{Hash, Hasher},
     marker::PhantomData,
     mem::ManuallyDrop,
     ops::DerefMut,
-    sync::{Arc, RwLock},
+    sync::Arc,
 };
 
 use crate::RwArc;
@@ -243,6 +245,7 @@ where
     }
 } */
 
+#[allow(dead_code)]
 pub struct ArchetypeColumnIter<'a, T> {
     column: &'a ArchetypeColumn,
     index: usize,

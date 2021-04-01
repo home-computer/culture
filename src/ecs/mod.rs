@@ -22,6 +22,7 @@ pub struct PerfumeMaster {
     pub archetype_master: ArchetypeMaster,
 }
 
+#[allow(dead_code)]
 impl PerfumeMaster {
     fn spawn_entt<B: ComponentBundle + IdentifiedComponentSet>(&mut self, components: B) {
         let component_set = B::get_component_id_set();
@@ -40,7 +41,7 @@ impl PerfumeMaster {
             }
         };
         let entt = self.entity_master.new_entity(archetype_hash);
-        storage.write().unwrap().add_entity(entt, components);
+        storage.write().add_entity(entt, components);
     }
 }
 

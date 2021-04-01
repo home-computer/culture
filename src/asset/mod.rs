@@ -1,58 +1,147 @@
-use deps::{anyhow::Result, bytemuck};
-use std::{fs, io::prelude::*, path};
+use deps::{anyhow::Result, bevy::ecs::prelude::*};
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    fs,
+    marker::PhantomData,
+    path::{self, PathBuf},
+};
 
-pub trait AssetManager {
-    fn get_asset<T: Asset, P: AsRef<path::Path>>(&mut self, p: P) -> Result<T>;
+mod assets;
+
+pub use assets::*;
+
+use crate::Plugin;
+
+pub struct AssetsPlugin;
+
+impl Plugin for AssetsPlugin {
+    fn build(&self, world: &mut World, _schedule: &mut Schedule) {
+        world.insert_resource(AssetMaster {
+            loader: AssetLoader::LoadFromFS {
+                path_prefix: PathBuf::from("./assets"),
+            },
+        });
+        world.insert_resource(AssetStorage::<PlaintextFile>::new());
+        world.insert_resource(AssetStorage::<U32Array>::new());
+        world.insert_resource(AssetStorage::<U8Array>::new());
+    }
 }
-
-pub struct LoadFromFS<'a> {
-    pub path_prefix: &'a path::Path,
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum AssetId {
+    Num(u64),
+    Path(Cow<'static, path::Path>),
 }
-
-impl<'a> AssetManager for LoadFromFS<'a> {
-    fn get_asset<T: Asset, P: AsRef<path::Path>>(&mut self, p: P) -> Result<T> {
-        let mut file = fs::File::open(self.path_prefix.join(p))?;
-        Ok(T::new_from_file(&mut file))
+impl From<PathBuf> for AssetId {
+    fn from(path: PathBuf) -> Self {
+        Self::Path(Cow::Owned(path))
+    }
+}
+impl From<&'static path::Path> for AssetId {
+    fn from(path: &'static path::Path) -> Self {
+        Self::Path(Cow::Borrowed(path))
     }
 }
 
-pub trait Asset {
-    fn new_from_file(file: &mut fs::File) -> Self;
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AssetHandle<T: Asset> {
+    pub id: AssetId,
+    phantom: PhantomData<T>,
 }
 
-pub struct PlaintextFile {
-    pub content: String,
-}
-
-impl Asset for PlaintextFile {
-    fn new_from_file(file: &mut fs::File) -> Self {
-        let mut content = String::new();
-        file.read_to_string(&mut content).unwrap();
-        Self { content }
-    }
-}
-
-pub struct U8Array {
-    pub content: Vec<u8>,
-}
-
-impl Asset for U8Array {
-    fn new_from_file(file: &mut fs::File) -> Self {
-        let mut content = Vec::new();
-        file.read_to_end(&mut content).unwrap();
-        Self { content }
-    }
-}
-
-pub struct U32Array {
-    pub content: Vec<u32>,
-}
-
-impl Asset for U32Array {
-    fn new_from_file(file: &mut fs::File) -> Self {
-        let byte_array = U8Array::new_from_file(file);
+impl<T: Asset> AssetHandle<T> {
+    pub fn new(id: AssetId) -> Self {
         Self {
-            content: bytemuck::cast_slice(&byte_array.content[..]).into(),
+            id,
+            phantom: PhantomData,
         }
     }
+}
+
+pub struct AssetStorage<T: Asset> {
+    last_asset_id: u64,
+    assets: HashMap<AssetId, T>,
+}
+
+impl<T: Asset> Default for AssetStorage<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T: Asset> AssetStorage<T> {
+    pub fn new() -> Self {
+        Self {
+            last_asset_id: 0,
+            assets: HashMap::new(),
+        }
+    }
+
+    pub fn add(&mut self, asset: T) -> AssetHandle<T> {
+        self.last_asset_id += 1;
+        let id = AssetId::Num(self.last_asset_id);
+        self.set_by_id(id.clone(), asset);
+        AssetHandle::new(id)
+    }
+
+    pub fn set(&mut self, handle: AssetHandle<T>, asset: T) {
+        self.assets.insert(handle.id, asset);
+    }
+
+    pub fn set_by_id(&mut self, id: AssetId, asset: T) -> AssetHandle<T> {
+        self.assets.insert(id.clone(), asset);
+        AssetHandle::new(id)
+    }
+
+    pub fn get(&self, handle: &AssetHandle<T>) -> Option<&T> {
+        self.assets.get(&handle.id)
+    }
+
+    pub fn get_from_id(&mut self, id: &AssetId) -> Option<&T> {
+        self.assets.get(id)
+    }
+
+    pub fn get_mut(&mut self, id: &AssetId) -> Option<&mut T> {
+        self.assets.get_mut(id)
+    }
+}
+
+impl<T: LoadableAsset> AssetStorage<T> {
+    pub fn load(
+        &mut self,
+        path: impl Into<PathBuf>,
+        asset_master: AssetMaster,
+    ) -> Result<AssetHandle<T>> {
+        let path = path.into();
+        let asset = asset_master.loader.load_asset(&path)?;
+        let id = AssetId::from(path);
+        self.set_by_id(id.clone(), asset);
+        Ok(AssetHandle::new(id))
+    }
+}
+
+pub struct AssetMaster {
+    pub loader: AssetLoader,
+}
+
+pub enum AssetLoader {
+    LoadFromFS { path_prefix: PathBuf },
+}
+
+impl AssetLoader {
+    pub fn load_asset<T: LoadableAsset, P: AsRef<path::Path>>(&self, p: P) -> Result<T> {
+        match self {
+            AssetLoader::LoadFromFS { path_prefix } => {
+                let mut file = fs::File::open(path_prefix.join(p))?;
+                Ok(T::new_from_file(&mut file))
+            }
+        }
+    }
+}
+
+pub trait Asset {}
+impl<T> Asset for T {}
+
+pub trait LoadableAsset: Asset {
+    fn new_from_file(file: &mut fs::File) -> Self;
 }

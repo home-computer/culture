@@ -22,6 +22,7 @@ pub fn get_drop_fn<T>() -> unsafe fn(*mut u8) {
     }
 }
 
+#[allow(dead_code)]
 impl BlobVec {
     pub fn new_from_layout(layout: Layout, drop_fn: unsafe fn(*mut u8)) -> Self {
         Self::new_from_layout_with_capacity(layout, 0, drop_fn)
