@@ -97,12 +97,21 @@ impl<T: Asset> AssetStorage<T> {
         self.assets.get(&handle.id)
     }
 
-    pub fn get_from_id(&mut self, id: &AssetId) -> Option<&T> {
+    pub fn get_from_id(&self, id: &AssetId) -> Option<&T> {
         self.assets.get(id)
     }
 
-    pub fn get_mut(&mut self, id: &AssetId) -> Option<&mut T> {
+    pub fn get_mut(&mut self, handle: &AssetHandle<T>) -> Option<&mut T> {
+        self.assets.get_mut(&handle.id)
+    }
+    pub fn get_mut_from_id(&mut self, id: &AssetId) -> Option<&mut T> {
         self.assets.get_mut(id)
+    }
+    pub fn iter_mut(&mut self) -> std::collections::hash_map::IterMut<'_, AssetId, T> {
+        self.assets.iter_mut()
+    }
+    pub fn iter(&self) -> std::collections::hash_map::Iter<'_, AssetId, T> {
+        self.assets.iter()
     }
 }
 

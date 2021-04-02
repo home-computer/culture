@@ -18,9 +18,9 @@ use crate::{math, Plugin, StartupStage};
 use crate::CoreStage;
 
 pub mod camera;
+pub mod instances;
 pub mod model;
 pub mod render_pass;
-// pub mod transform;
 
 #[derive(Default)]
 pub struct ActiveRenderContext {
@@ -36,10 +36,19 @@ pub enum RendererSystemLabels {
     SubmitEncoder,
 }
 
+pub struct DrawingSurfaceSize(pub math::UVec2);
+impl Deref for DrawingSurfaceSize {
+    type Target = math::UVec2;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
 mod renderer_systems {
     use super::*;
 
-    pub fn setup(mut commands: Commands, window: Res<Window>) {
+    pub fn setup_wgpu(mut commands: Commands, window: Res<Window>) {
         block_on(async {
             let surface_size = {
                 let window_size = window.inner_size();
@@ -93,18 +102,19 @@ mod renderer_systems {
             commands.insert_resource(wgpu_adapter);
             commands.insert_resource(gpu_device);
             commands.insert_resource(cmd_queue);
-            commands.insert_resource(surface_size);
+            commands.insert_resource(DrawingSurfaceSize(surface_size));
             commands.insert_resource(SwapchainFormat(swapchain_format))
         });
     }
 
     pub fn setup_encoder(
-        // mut commands: Commands,
-        // events: EventWriter<ResizeEvent>,
+        mut commands: Commands,
         mut active_context: NonSendMut<ActiveRenderContext>,
-        swap_chain: Res<wgpu::SwapChain>,
+        mut swap_chain_desc: ResMut<wgpu::SwapChainDescriptor>,
         gpu_device: Res<wgpu::Device>,
-        // window: Res<Window>,
+        drawing_surface: Res<wgpu::Surface>,
+        swap_chain: Res<wgpu::SwapChain>,
+        surface_size: Res<DrawingSurfaceSize>,
     ) -> ShouldRun {
         match swap_chain.get_current_frame() {
             Ok(frame) => {
@@ -115,16 +125,21 @@ mod renderer_systems {
                 );
                 ShouldRun::Yes
             }
-            // Recreate the swap_chain if lost
-            Err(wgpu::SwapChainError::Lost) => {
-                // events.send(ResizeEvent(window.inner_size().int()));
+            // Recreate the swap_chain if lost or outdated
+            Err(wgpu::SwapChainError::Lost) | Err(wgpu::SwapChainError::Outdated) => {
+                swap_chain_desc.width = surface_size.x;
+                swap_chain_desc.height = surface_size.y;
+                commands.insert_resource(
+                    gpu_device.create_swap_chain(&drawing_surface, &swap_chain_desc),
+                );
                 ShouldRun::No
             }
             // The system is out of memory, we should probably quit
-            Err(wgpu::SwapChainError::OutOfMemory) => panic!("out of memory"),
-            // All other errors (Outdated, Timeout) should be resolved by the next frame
-            Err(e) => {
-                error!("{:?}", e);
+            Err(wgpu::SwapChainError::OutOfMemory) => {
+                panic!("out of memory: unable to allocate new frame")
+            }
+            Err(wgpu::SwapChainError::Timeout) => {
+                error!("timeout trying to get current frame's from swap chain");
                 ShouldRun::No
             }
         }
@@ -159,8 +174,8 @@ impl Plugin for RendererPlugin {
             CoreStage::PostUpdate,
             RenderStage::Draw,
             Schedule::default()
-                .with_stage(RenderStage::PreDraw, SystemStage::parallel())
                 .with_run_criteria(renderer_systems::setup_encoder.system())
+                .with_stage(RenderStage::PreDraw, SystemStage::parallel())
                 .with_stage(RenderStage::Draw, SystemStage::parallel())
                 .with_stage_after(
                     RenderStage::Draw,
@@ -171,7 +186,7 @@ impl Plugin for RendererPlugin {
         schedule.stage(CoreStage::Startup, |schedule: &mut Schedule| {
             schedule.add_system_to_stage(
                 StartupStage::PreStartup,
-                renderer_systems::setup
+                renderer_systems::setup_wgpu
                     .system()
                     .label(RendererSystemLabels::SetupWgpu),
             )
@@ -186,48 +201,15 @@ impl Plugin for RendererPlugin {
         });
         world.insert_non_send(ActiveRenderContext::default());
 
-        /*         schedule
-        .add_system_to_stage(
-            RenderStage::SetupQueue,
-            RendererPlugin::setup_encoder.system(),
-        )
-        .add_system_to_stage(RenderStage::Submit, RendererPlugin::submit_encoder.system())
-        .add_system_to_stage(
+        /*.add_system_to_stage(
             CoreStage::Update,
             IntoSystem::system(resize_event_handler as FunctionSystem<_, _, _, _, _>),
-        ); */
-        /*  .add_system_set(
-            SystemSet::new().with_run_criteria(RendererPlugin::setup_encoder.system()),
         ); */
         // .add_event::<ResizeEvent>()
     }
 }
 
 /*
-impl Plugin for RendererPlugin {
-    fn build(&self, world: &mut World, schedule: &mut Schedule) {
-        schedule
-            .add_stage_after(
-                CoreStage::PostUpdate,
-                RenderStage::Draw,
-                SystemStage::parallel(),
-            )
-            .add_system_to_stage(
-                RenderStage::SetupEncoder,
-                RendererPlugin::setup_encoder.system(),
-            )
-            .add_system_to_stage(
-                RenderStage::SubmitEncoder,
-                RendererPlugin::submit_encoder.system(),
-            )
-            .add_system_to_stage(CoreStage::Update, resize_event_handler.system());
-        /*  .add_system_set(
-            SystemSet::new().with_run_criteria(RendererPlugin::setup_encoder.system()),
-        ); */
-        // .add_event::<ResizeEvent>()
-    }
-}
-
 pub struct ResizeEvent(pub [u32; 2]);
 
 fn resize_event_handler(

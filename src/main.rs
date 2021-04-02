@@ -6,14 +6,7 @@
 #[allow(unused_imports)]
 #[allow(clippy::single_component_path_imports)]
 use dylink;
-use renderer::camera::Camera;
 
-// pub use deps::bytemuck::{Pod, Zeroable};
-
-use crate::asset::*;
-use crate::renderer::{render_pass::*, *};
-
-use core::f64;
 use deps::{
     anyhow,
     bevy::ecs::{
@@ -29,12 +22,24 @@ use deps::{
     tracing_subscriber::FmtSubscriber,
     winit::{window::WindowId, *},
 };
+
+use core::f64;
 use std::{sync::Arc, time::Instant};
+
+use asset::AssetsPlugin;
+use renderer::{
+    camera::{ActiveCamera, CameraBundle, CameraProjection},
+    model::{AddMeshes, Model, ModelVertex},
+    render_pass::MainRenderPassPlugin,
+    DrawingSurfaceSize, RendererPlugin,
+};
+use transform::Transform;
 
 pub mod asset;
 // pub mod ecs;
 pub mod math;
 pub mod renderer;
+pub mod transform;
 
 fn main() -> anyhow::Result<()> {
     // a builder for `FmtSubscriber`.
@@ -55,20 +60,100 @@ fn main() -> anyhow::Result<()> {
         .with_plugin(AssetsPlugin)
         .with_plugin(RendererPlugin)
         .with_plugin(MainRenderPassPlugin)
+        .with_late_startup_system(add_shit_to_draw.system())
         .with_system(rotate_camera_system.system())
+        .with_system(rotate_triangles_system.system())
         .run();
 }
+
+fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
+    let triangle_mesh = meshes.add_mesh(
+        "triangles",
+        &[
+            ModelVertex {
+                position: [0., 1., 0.].into(),
+            },
+            ModelVertex {
+                position: [-1., -1., 0.].into(),
+            },
+            ModelVertex {
+                position: [1., -1., 0.].into(),
+            },
+        ][..],
+    );
+    commands.spawn_batch(
+        (-50..50)
+            .into_iter()
+            .filter(|n| n % 5 == 0)
+            .flat_map(move |row| {
+                let mesh_ref = triangle_mesh.clone();
+                (-25..25)
+                    .into_iter()
+                    .filter(|n| n % 5 == 0)
+                    .flat_map(move |column| {
+                        let mesh_ref = mesh_ref.clone();
+                        (-50..50)
+                            .into_iter()
+                            .filter(|n| n % 5 == 0)
+                            .map(move |depth| {
+                                (
+                                    Transform {
+                                        scaling: math::DVec3::ONE,
+                                        translation: [row as f64, column as f64, depth as f64]
+                                            .into(),
+                                        ..Default::default()
+                                    },
+                                    Model {
+                                        visible: true,
+                                        mesh_ref: mesh_ref.clone(),
+                                    },
+                                )
+                            })
+                    })
+            }),
+    );
+
+    let camera = commands
+        .spawn_bundle(CameraBundle {
+            transform: Transform {
+                // translation: [0., 0., 0.].into(),
+                // rotation: math::DQuat::from_rotation_y(std::f64::consts::PI),
+                ..Default::default()
+            },
+            projection: CameraProjection::Perspective {
+                far: 100.,
+                near: 0.,
+                aspect_ratio: 1.,
+                vertical_fov_radians: 40. * (1.0 / math::DEGREE_TO_RADIAN_RATIO as f32),
+            },
+        })
+        .id();
+    commands.insert_resource(ActiveCamera(camera));
+}
+
 fn rotate_camera_system(
-    mut cameras: Query<&mut Camera>,
+    mut cameras: Query<&mut Transform, With<CameraProjection>>,
     active_camera: Res<ActiveCamera>,
     delta_t: Res<FrameTime>,
 ) {
-    let mut camera = cameras
+    let mut camera_xform = cameras
         .get_mut(active_camera.0)
         .expect("active camera not in world");
-    camera.translation =
-        (math::DMat3::from_rotation_y((45. * (1. / math::DEGREE_TO_RADIAN_RATIO)) * delta_t.0))
-            * camera.translation;
+    let rotator =
+        math::DQuat::from_rotation_y((20. * (1. / math::DEGREE_TO_RADIAN_RATIO)) * delta_t.0);
+    // camera_xform.translation = rotator * camera_xform.translation;
+    camera_xform.rotation *= rotator;
+}
+
+fn rotate_triangles_system(
+    triangle_xforms: Query<&mut Transform, With<Model>>,
+    delta_t: Res<FrameTime>,
+) {
+    let rotator =
+        math::DQuat::from_rotation_y((45. * (1. / math::DEGREE_TO_RADIAN_RATIO)) * delta_t.0);
+    triangle_xforms.for_each_mut(move |mut xform| {
+        xform.rotation *= rotator;
+    });
 }
 
 pub type RwArc<T> = Arc<RwLock<T>>;
@@ -167,6 +252,14 @@ impl AppBevy {
         self
     }
 
+    pub fn with_late_startup_system(mut self, system: impl Into<SystemDescriptor>) -> Self {
+        self.schedule
+            .stage(CoreStage::Startup, |schedule: &mut Schedule| {
+                schedule.add_system_to_stage(StartupStage::PostStartup, system)
+            });
+        self
+    }
+
     fn update(&mut self) {
         let now = std::time::Instant::now();
         let delta_t = now - self.last_render_time;
@@ -179,8 +272,6 @@ impl AppBevy {
     }
 
     pub fn run(mut self) -> ! {
-        // thread::spawn(|| {});
-        // loop {}
         use event::*;
         let winint_event_loop = self.event_loop.take().unwrap();
         self.last_render_time = std::time::Instant::now();
@@ -188,6 +279,7 @@ impl AppBevy {
             trace!("winit event: {:?}", event);
             match event {
                 Event::WindowEvent { window_id, event } => {
+                    deps::tracing::debug!("window event: {:?}", event);
                     if window_id == *self.world.get_resource::<WindowId>().unwrap() {
                         match event {
                             WindowEvent::CloseRequested => {
@@ -206,7 +298,9 @@ impl AppBevy {
                                 } => *control_flow = event_loop::ControlFlow::Exit,
                                 _ => {}
                             },
-                            WindowEvent::Resized(_size) => { /* todo!() */ }
+                            WindowEvent::Resized(size) => self.world.insert_resource(
+                                DrawingSurfaceSize(math::uvec2(size.width, size.height)),
+                            ),
                             _ => {}
                         }
                     }

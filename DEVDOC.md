@@ -4,7 +4,9 @@
 
 - [x] Dynamically link dependencies
 - [x] Cameras
-- [ ] Transforms
+- [ ] Vertex Indexing
+- [x] Transforms
+- [x] Instancing
 - [ ] Normal maps
 - [ ] ecs `:(`
   - [ ] archetypes

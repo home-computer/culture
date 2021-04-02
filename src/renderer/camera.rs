@@ -1,16 +1,15 @@
+use std::ops::Deref;
+
 use deps::{
     bevy::ecs::{
         self as bevy_ecs,
-        prelude::{Bundle, Res, ResMut},
+        prelude::{Bundle, Entity, Query, Res},
     },
     bytemuck::{self, Pod, Zeroable},
-    wgpu::{self, util::DeviceExt},
+    wgpu,
 };
 
-use crate::{
-    asset::{AssetHandle, AssetStorage},
-    math,
-};
+use crate::{math, transform::Transform};
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Zeroable, Pod)]
@@ -34,69 +33,9 @@ impl CamUniform {
             }],
         };
 }
-// unsafe impl bytemuck::Zeroable for CamUniform {}
-// unsafe impl bytemuck::Pod for CamUniform {}
-
-/// Camera defines a standard camera
-#[derive(Debug, Copy, Clone)]
-pub struct Camera {
-    pub translation: math::DVec3,
-    pub look_at: math::DVec3,
-    pub up: math::DVec3,
-    pub projection: Projection,
-}
-impl Camera {
-    pub fn get_cam_uniform(&self) -> CamUniform {
-        CamUniform {
-            position: math::vec4(
-                self.translation.x as f32,
-                self.translation.y as f32,
-                self.translation.z as f32,
-                1.,
-            ),
-            view_projection: self.view_projection_matrix(),
-        }
-    }
-    pub fn view_projection_matrix(&self) -> math::Mat4 {
-        self.projection.matrix() * self.view_matrix()
-    }
-    pub fn view_projection_matrix_2(&self) -> math::Mat4 {
-        self.projection.matrix() * self.view_matrix_2()
-    }
-
-    pub fn view_matrix(&self) -> math::Mat4 {
-        math::Mat4::look_at_rh(
-            self.translation.as_f32(),
-            self.look_at.as_f32(),
-            self.up.as_f32(),
-        )
-    }
-
-    /// This assumes assumes the world space origin is the camera
-    /// not just view space, world space
-    /// Be sure to translate all your transforms relative to the camera
-    ///
-    // Lifted from Real-Time Rendering (4th. Ed) - Akienne-Moller et. al.
-    // Chap 4 - 4.7 Projections
-    pub fn view_matrix_2(&self) -> math::Mat4 {
-        let look_at = self.look_at - self.translation;
-        let look_at: math::Vec3A = look_at.as_f32().into();
-        let up: math::Vec3A = self.up.as_f32().into();
-        // normalized vector from target to camera
-        let view = -look_at.normalize();
-        let right = -(view.cross(up)).normalize();
-        let up = view.cross(right);
-        math::Mat4::from_cols_array_2d(&[
-            [right.x, up.x, view.x, 0.],
-            [right.y, up.y, view.y, 0.],
-            [right.z, up.z, view.z, 0.],
-            [0., 0., 0., 1.],
-        ])
-    }
-}
 
 #[derive(Debug, Copy, Clone)]
-pub enum Projection {
+pub enum CameraProjection {
     Ortho {
         near: f32, // hither
         far: f32,  // yon
@@ -112,13 +51,84 @@ pub enum Projection {
         aspect_ratio: f32,
     },
 }
+impl Default for CameraProjection {
+    fn default() -> Self {
+        CameraProjection::Perspective {
+            far: 10.,
+            near: 0.,
+            aspect_ratio: 1.,
+            vertical_fov_radians: 40. * (1.0 / math::DEGREE_TO_RADIAN_RATIO as f32),
+        }
+    }
+}
 
-impl Projection {
+impl CameraProjection {
+    #[inline]
+    pub fn get_cam_uniform(&self, transform: &Transform) -> CamUniform {
+        CamUniform {
+            position: math::Vec4::from(((transform.translation.as_f32()), 1.)),
+            view_projection: self.view_projection_matrix(transform),
+        }
+    }
+
+    #[inline]
+    pub fn view_projection_matrix(&self, transform: &Transform) -> math::Mat4 {
+        self.projection_matrix() * CameraProjection::view_matrix(transform)
+    }
+    #[inline]
+    pub fn view_projection_matrix_2(&self, transform: &Transform) -> math::Mat4 {
+        self.projection_matrix() * CameraProjection::view_matrix_2(transform)
+    }
+
+    #[inline]
+    pub fn view_matrix(transform: &Transform) -> math::Mat4 {
+        /* let look_at =
+            transform.rotation * math::DQuat::from(math::DVec4::Z) * transform.rotation.conjugate();
+        let up =
+            transform.rotation * math::DQuat::from(math::DVec4::Y) * transform.rotation.conjugate(); */
+
+        let look_at = transform.rotation * math::DVec3::Z;
+        let up = transform.rotation * math::DVec3::Y;
+        math::Mat4::look_at_rh(
+            transform.translation.as_f32(),
+            look_at.as_f32(),
+            up.as_f32(),
+        )
+    }
+
+    /// FIXME:: this has broken
+    /// This assumes assumes the world space origin is the camera
+    /// not just view space, world space
+    /// Be sure to translate all your transforms relative to the camera
+    ///
+    // Lifted from Real-Time Rendering (4th. Ed) - Akienne-Moller et. al.
+    // Chap 4 - 4.7 Projections
+    #[inline]
+    pub fn view_matrix_2(transform: &Transform) -> math::Mat4 {
+        let look_at = transform.rotation * math::DVec3::Z;
+        let look_at = look_at - transform.translation;
+        let look_at: math::Vec3A = look_at.as_f32().into();
+
+        let up = transform.rotation * math::DVec3::Y;
+        let up: math::Vec3A = up.as_f32().into();
+        // normalized vector from target to camera
+        let view = -look_at.normalize();
+        let right = -(view.cross(up)).normalize();
+        let up = view.cross(right);
+        math::Mat4::from_cols_array_2d(&[
+            [right.x, up.x, view.x, 0.],
+            [right.y, up.y, view.y, 0.],
+            [right.z, up.z, view.z, 0.],
+            [0., 0., 0., 1.],
+        ])
+    }
+
     // Modifed from Real-Time Rendering (4th. Ed) - Akienne-Moller et. al.
     // Chap 4 - 4.7 Projections
-    pub fn matrix(&self) -> math::Mat4 {
+    #[inline]
+    pub fn projection_matrix(&self) -> math::Mat4 {
         match self {
-            Projection::Ortho {
+            CameraProjection::Ortho {
                 near,
                 far,
                 left,
@@ -139,7 +149,7 @@ impl Projection {
                 ])
                 // math::Mat4::orthographic_rh(*left, *right, *bottom, *top, *near, *far)
             }
-            Projection::Perspective {
+            CameraProjection::Perspective {
                 near,
                 far,
                 vertical_fov_radians,
@@ -161,39 +171,42 @@ impl Projection {
 
 #[derive(Bundle)]
 pub struct CameraBundle {
-    camera: Camera,
-    uniform_buffer: AssetHandle<wgpu::Buffer>,
-    uniform_bind_group: AssetHandle<wgpu::BindGroup>,
+    pub transform: Transform,
+    pub projection: CameraProjection,
 }
-impl CameraBundle {
-    pub fn new(
-        camera: Camera,
-        gpu_device: Res<wgpu::Device>,
-        buffers: &mut ResMut<AssetStorage<wgpu::Buffer>>,
-        bind_groups: &mut ResMut<AssetStorage<wgpu::BindGroup>>,
-        camera_bind_layout: &wgpu::BindGroupLayout,
-    ) -> Self {
-        let uniform_buffer = buffers.add(gpu_device.create_buffer_init(
-            &wgpu::util::BufferInitDescriptor {
-                label: None,
-                contents: bytemuck::bytes_of(&camera.get_cam_uniform()),
-                usage: wgpu::BufferUsage::UNIFORM | wgpu::BufferUsage::COPY_DST,
-            },
-        ));
 
-        let uniform_bind_group =
-            bind_groups.add(gpu_device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: None,
-                layout: camera_bind_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: buffers.get(&uniform_buffer).unwrap().as_entire_binding(),
-                }],
-            }));
-        Self {
-            camera,
-            uniform_bind_group,
-            uniform_buffer,
-        }
+pub struct ActiveCamera(pub Entity);
+
+impl Deref for ActiveCamera {
+    type Target = Entity;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+pub struct ActiveCameraResources {
+    pub bind_group: wgpu::BindGroup,
+    pub bind_group_layout: wgpu::BindGroupLayout,
+    pub uniform_buffer: wgpu::Buffer,
+}
+
+pub mod systems {
+    use super::*;
+    pub fn update_cam_uniform_buffer(
+        cameras: Query<(&Transform, &CameraProjection)>,
+        cmd_queue: Res<wgpu::Queue>,
+        active_camera: Option<Res<ActiveCamera>>,
+        active_camera_resources: Res<ActiveCameraResources>,
+    ) {
+        let (xform, projection) = cameras
+            .get(active_camera.expect("no active camera found").0)
+            .unwrap();
+
+        cmd_queue.write_buffer(
+            &active_camera_resources.uniform_buffer,
+            0,
+            bytemuck::bytes_of(&projection.get_cam_uniform(xform)),
+        );
     }
 }
