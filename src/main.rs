@@ -11,6 +11,7 @@ use deps::{
     anyhow,
     bevy::ecs::{
         self as bevy_ecs,
+        component::Component,
         prelude::*,
         schedule::{ReportExecutionOrderAmbiguities, RunOnce, SystemDescriptor},
     },
@@ -22,6 +23,7 @@ use deps::{
     tracing_subscriber::FmtSubscriber,
     winit::{window::WindowId, *},
 };
+use event::Events;
 
 use core::f64;
 use std::{sync::Arc, time::Instant};
@@ -37,6 +39,7 @@ use transform::Transform;
 
 pub mod asset;
 // pub mod ecs;
+pub mod event;
 pub mod math;
 pub mod renderer;
 pub mod transform;
@@ -140,7 +143,7 @@ fn rotate_camera_system(
         .get_mut(active_camera.0)
         .expect("active camera not in world");
     let rotator =
-        math::DQuat::from_rotation_y((20. * (1. / math::DEGREE_TO_RADIAN_RATIO)) * delta_t.0);
+        math::DQuat::from_rotation_y((10. * (1. / math::DEGREE_TO_RADIAN_RATIO)) * delta_t.0);
     // camera_xform.translation = rotator * camera_xform.translation;
     camera_xform.rotation *= rotator;
 }
@@ -238,6 +241,17 @@ impl AppBevy {
         }
     }
 
+    /// Setup the application to manage events of type `T`.
+    ///
+    /// This is done by adding a `Resource` of type `Events::<T>`,
+    /// and inserting a `Events::<T>::update_system` system into `CoreStage::PreUpdate`.
+    pub fn add_event<T: Component>(&mut self) -> &mut Self {
+        self.world.insert_resource(Events::<T>::default());
+        self.schedule
+            .add_system_to_stage(CoreStage::PreUpdate, Events::<T>::update_system.system());
+        self
+    }
+
     pub fn with_plugin(mut self, plugin: impl Plugin) -> Self {
         plugin.build(&mut self.world, &mut self.schedule);
         self
@@ -272,7 +286,7 @@ impl AppBevy {
     }
 
     pub fn run(mut self) -> ! {
-        use event::*;
+        use deps::winit::event::*;
         let winint_event_loop = self.event_loop.take().unwrap();
         self.last_render_time = std::time::Instant::now();
         winint_event_loop.run(move |event, _, control_flow| {
