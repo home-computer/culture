@@ -9,7 +9,7 @@ use crate::{
     asset::{AssetId, AssetMaster, AssetStorage, PlaintextFile},
     math,
     transform::Transform,
-    CoreStage, Plugin, StartupStage,
+    AppBevy, Plugin,
 };
 
 use super::{
@@ -195,16 +195,13 @@ mod render_pass_systems {
 pub struct MainRenderPassPlugin;
 
 impl Plugin for MainRenderPassPlugin {
-    fn build(&self, world: &mut World, schedule: &mut Schedule) {
-        schedule
-            .stage(CoreStage::Startup, |schedule: &mut Schedule| {
-                schedule.add_system_to_stage(
-                    StartupStage::Startup,
-                    render_pass_systems::setup_render_pass
-                        .system()
-                        .label(RendererPassSystemLabels::SetupRenderPass),
-                )
-            })
+    fn build(&self, app: &mut AppBevy) {
+        app.add_startup_system(
+            render_pass_systems::setup_render_pass
+                .system()
+                .label(RendererPassSystemLabels::SetupRenderPass),
+        );
+        app.schedule
             .stage(RenderStage::Draw, |schedule: &mut Schedule| {
                 schedule
                     .add_system_to_stage(
@@ -218,12 +215,12 @@ impl Plugin for MainRenderPassPlugin {
                     .add_system_to_stage(RenderStage::Draw, render_pass_systems::draw.system())
             });
 
-        world.insert_resource(AssetStorage::<wgpu::ShaderModule>::new());
-        world.insert_resource(AssetStorage::<wgpu::BindGroupLayout>::new());
-        world.insert_resource(AssetStorage::<wgpu::RenderPipeline>::new());
-        world.insert_resource(AssetStorage::<InstancedMesh>::new());
-        world.insert_resource(AssetStorage::<wgpu::RenderPipeline>::new());
-        world.insert_resource(AssetStorage::<wgpu::BindGroup>::new());
-        world.insert_resource(AssetStorage::<wgpu::Buffer>::new());
+        app.add_resource(AssetStorage::<wgpu::ShaderModule>::new())
+            .add_resource(AssetStorage::<wgpu::BindGroupLayout>::new())
+            .add_resource(AssetStorage::<wgpu::RenderPipeline>::new())
+            .add_resource(AssetStorage::<InstancedMesh>::new())
+            .add_resource(AssetStorage::<wgpu::RenderPipeline>::new())
+            .add_resource(AssetStorage::<wgpu::BindGroup>::new())
+            .add_resource(AssetStorage::<wgpu::Buffer>::new());
     }
 }

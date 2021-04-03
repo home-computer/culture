@@ -1,4 +1,4 @@
-use deps::{anyhow::Result, bevy::ecs::prelude::*};
+use deps::anyhow::Result;
 use std::{
     borrow::Cow,
     collections::HashMap,
@@ -11,20 +11,20 @@ mod assets;
 
 pub use assets::*;
 
-use crate::Plugin;
+use crate::{AppBevy, Plugin};
 
 pub struct AssetsPlugin;
 
 impl Plugin for AssetsPlugin {
-    fn build(&self, world: &mut World, _schedule: &mut Schedule) {
-        world.insert_resource(AssetMaster {
+    fn build(&self, app: &mut AppBevy) {
+        app.add_resource(AssetMaster {
             loader: AssetLoader::LoadFromFS {
                 path_prefix: PathBuf::from("./assets"),
             },
-        });
-        world.insert_resource(AssetStorage::<PlaintextFile>::new());
-        world.insert_resource(AssetStorage::<U32Array>::new());
-        world.insert_resource(AssetStorage::<U8Array>::new());
+        })
+        .add_resource(AssetStorage::<PlaintextFile>::new())
+        .add_resource(AssetStorage::<U32Array>::new())
+        .add_resource(AssetStorage::<U8Array>::new());
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

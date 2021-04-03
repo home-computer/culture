@@ -23,17 +23,17 @@ use deps::{
     tracing_subscriber::FmtSubscriber,
     winit::{window::WindowId, *},
 };
-use event::Events;
 
 use core::f64;
 use std::{sync::Arc, time::Instant};
 
 use asset::AssetsPlugin;
+use event::Events;
 use renderer::{
     camera::{ActiveCamera, CameraBundle, CameraProjection},
     model::{AddMeshes, Model, ModelVertex},
     render_pass::MainRenderPassPlugin,
-    DrawingSurfaceSize, RendererPlugin,
+    RendererPlugin, SurfaceResizeEvent,
 };
 use transform::Transform;
 
@@ -179,7 +179,7 @@ pub enum StartupStage {
 }
 
 pub trait Plugin {
-    fn build(&self, world: &mut World, schedule: &mut Schedule);
+    fn build(&self, app: &mut AppBevy);
     fn name(&self) -> String {
         std::any::type_name::<Self>().into()
     }
@@ -187,9 +187,9 @@ pub trait Plugin {
 
 struct FrameTime(f64);
 
-struct AppBevy {
-    world: World,
-    schedule: Schedule,
+pub struct AppBevy {
+    pub world: World,
+    pub schedule: Schedule,
     // put it behind an Option so we can [`take`] it later to satify the borrow checker
     event_loop: Option<event_loop::EventLoop<()>>,
     last_render_time: Instant,
@@ -253,7 +253,7 @@ impl AppBevy {
     }
 
     pub fn with_plugin(mut self, plugin: impl Plugin) -> Self {
-        plugin.build(&mut self.world, &mut self.schedule);
+        plugin.build(&mut self);
         self
     }
 
@@ -266,11 +266,70 @@ impl AppBevy {
         self
     }
 
+    pub fn with_early_startup_system(mut self, system: impl Into<SystemDescriptor>) -> Self {
+        self.schedule
+            .stage(CoreStage::Startup, |schedule: &mut Schedule| {
+                schedule.add_system_to_stage(StartupStage::PreStartup, system)
+            });
+        self
+    }
+
+    pub fn with_startup_system(mut self, system: impl Into<SystemDescriptor>) -> Self {
+        self.schedule
+            .stage(CoreStage::Startup, |schedule: &mut Schedule| {
+                schedule.add_system_to_stage(StartupStage::Startup, system)
+            });
+        self
+    }
+
     pub fn with_late_startup_system(mut self, system: impl Into<SystemDescriptor>) -> Self {
         self.schedule
             .stage(CoreStage::Startup, |schedule: &mut Schedule| {
                 schedule.add_system_to_stage(StartupStage::PostStartup, system)
             });
+        self
+    }
+
+    pub fn with_resource<T: Component>(mut self, resource: T) -> Self {
+        self.world.insert_resource(resource);
+        self
+    }
+
+    pub fn add_system(&mut self, system: impl Into<SystemDescriptor>) -> &mut Self {
+        /*    self.schedule
+        .stage(CoreStage::Startup, |schedule: &mut Schedule| {
+            schedule.add_system_to_stage(StartupStage::Startup, system)
+        }); */
+        self.schedule.add_system_to_stage(CoreStage::Update, system);
+        self
+    }
+
+    pub fn add_early_startup_system(&mut self, system: impl Into<SystemDescriptor>) -> &mut Self {
+        self.schedule
+            .stage(CoreStage::Startup, |schedule: &mut Schedule| {
+                schedule.add_system_to_stage(StartupStage::PreStartup, system)
+            });
+        self
+    }
+
+    pub fn add_startup_system(&mut self, system: impl Into<SystemDescriptor>) -> &mut Self {
+        self.schedule
+            .stage(CoreStage::Startup, |schedule: &mut Schedule| {
+                schedule.add_system_to_stage(StartupStage::Startup, system)
+            });
+        self
+    }
+
+    pub fn add_late_startup_system(&mut self, system: impl Into<SystemDescriptor>) -> &mut Self {
+        self.schedule
+            .stage(CoreStage::Startup, |schedule: &mut Schedule| {
+                schedule.add_system_to_stage(StartupStage::PostStartup, system)
+            });
+        self
+    }
+
+    pub fn add_resource<T: Component>(&mut self, resource: T) -> &mut Self {
+        self.world.insert_resource(resource);
         self
     }
 
@@ -312,28 +371,17 @@ impl AppBevy {
                                 } => *control_flow = event_loop::ControlFlow::Exit,
                                 _ => {}
                             },
-                            WindowEvent::Resized(size) => self.world.insert_resource(
-                                DrawingSurfaceSize(math::uvec2(size.width, size.height)),
-                            ),
+                            WindowEvent::Resized(size) => self
+                                .world
+                                .get_resource_mut::<Events<SurfaceResizeEvent>>()
+                                .unwrap()
+                                .send(SurfaceResizeEvent(math::uvec2(size.width, size.height))),
                             _ => {}
                         }
                     }
                 }
                 Event::MainEventsCleared => {
                     self.update();
-                    /* match self.renderer.draw(&mut self.render_pass_bundles[..]) {
-                        Ok(_) => {}
-                        // Recreate the swap_chain if lost
-                        Err(wgpu::SwapChainError::Lost) => {
-                            self.renderer.resize_window(self.window.inner_size())
-                        }
-                        // The system is out of memory, we should probably quit
-                        Err(wgpu::SwapChainError::OutOfMemory) => {
-                            *control_flow = event_loop::ControlFlow::Exit
-                        }
-                        // All other errors (Outdated, Timeout) should be resolved by the next frame
-                        Err(e) => eprintln!("{:?}", e),
-                    } */
                 }
                 _ => {}
             }

@@ -13,7 +13,7 @@ use deps::{
     winit::window::Window,
 };
 
-use crate::{math, Plugin, StartupStage};
+use crate::{event::EventReader, math, AppBevy, Plugin};
 
 use crate::CoreStage;
 
@@ -36,16 +36,9 @@ pub enum RendererSystemLabels {
     SubmitEncoder,
 }
 
-pub struct DrawingSurfaceSize(pub math::UVec2);
-impl Deref for DrawingSurfaceSize {
-    type Target = math::UVec2;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
 mod renderer_systems {
+    use crate::event::EventWriter;
+
     use super::*;
 
     pub fn setup_wgpu(mut commands: Commands, window: Res<Window>) {
@@ -108,13 +101,11 @@ mod renderer_systems {
     }
 
     pub fn setup_encoder(
-        mut commands: Commands,
         mut active_context: NonSendMut<ActiveRenderContext>,
-        mut swap_chain_desc: ResMut<wgpu::SwapChainDescriptor>,
         gpu_device: Res<wgpu::Device>,
-        drawing_surface: Res<wgpu::Surface>,
         swap_chain: Res<wgpu::SwapChain>,
         surface_size: Res<DrawingSurfaceSize>,
+        mut resize_events: EventWriter<SurfaceResizeEvent>,
     ) -> ShouldRun {
         match swap_chain.get_current_frame() {
             Ok(frame) => {
@@ -126,12 +117,14 @@ mod renderer_systems {
                 ShouldRun::Yes
             }
             // Recreate the swap_chain if lost or outdated
-            Err(wgpu::SwapChainError::Lost) | Err(wgpu::SwapChainError::Outdated) => {
-                swap_chain_desc.width = surface_size.x;
-                swap_chain_desc.height = surface_size.y;
-                commands.insert_resource(
-                    gpu_device.create_swap_chain(&drawing_surface, &swap_chain_desc),
-                );
+            Err(wgpu::SwapChainError::Outdated) => {
+                // assumes resize event has been emitted elsewhere
+                deps::tracing::trace!("swap chain outdated, waiting till next frame");
+                ShouldRun::No
+            }
+            Err(wgpu::SwapChainError::Lost) => {
+                deps::tracing::trace!("swap chain lost, emitting resize event");
+                resize_events.send(SurfaceResizeEvent(surface_size.0));
                 ShouldRun::No
             }
             // The system is out of memory, we should probably quit
@@ -169,8 +162,13 @@ pub enum RenderStage {
 pub struct RendererPlugin;
 
 impl Plugin for RendererPlugin {
-    fn build(&self, world: &mut World, schedule: &mut Schedule) {
-        schedule.add_stage_after(
+    fn build(&self, app: &mut AppBevy) {
+        app.add_early_startup_system(
+            renderer_systems::setup_wgpu
+                .system()
+                .label(RendererSystemLabels::SetupWgpu),
+        );
+        app.schedule.add_stage_after(
             CoreStage::PostUpdate,
             RenderStage::Draw,
             Schedule::default()
@@ -183,50 +181,53 @@ impl Plugin for RendererPlugin {
                     SystemStage::parallel(),
                 ),
         );
-        schedule.stage(CoreStage::Startup, |schedule: &mut Schedule| {
-            schedule.add_system_to_stage(
-                StartupStage::PreStartup,
-                renderer_systems::setup_wgpu
-                    .system()
-                    .label(RendererSystemLabels::SetupWgpu),
-            )
-        });
-        schedule.stage(RenderStage::Draw, |schedule: &mut Schedule| {
-            schedule.add_system_to_stage(
-                RenderStage::PostDraw,
-                renderer_systems::submit_encoder
-                    .system()
-                    .label(RendererSystemLabels::SubmitEncoder),
-            )
-        });
-        world.insert_non_send(ActiveRenderContext::default());
+        app.schedule
+            .stage(RenderStage::Draw, |schedule: &mut Schedule| {
+                schedule.add_system_to_stage(
+                    RenderStage::PostDraw,
+                    renderer_systems::submit_encoder
+                        .system()
+                        .label(RendererSystemLabels::SubmitEncoder),
+                )
+            });
+        app.world.insert_non_send(ActiveRenderContext::default());
 
-        /*.add_system_to_stage(
-            CoreStage::Update,
-            IntoSystem::system(resize_event_handler as FunctionSystem<_, _, _, _, _>),
-        ); */
-        // .add_event::<ResizeEvent>()
+        app.add_event::<SurfaceResizeEvent>()
+            .add_system(resize_event_handler.system());
     }
 }
 
-/*
-pub struct ResizeEvent(pub [u32; 2]);
+pub struct DrawingSurfaceSize(pub math::UVec2);
+impl Deref for DrawingSurfaceSize {
+    type Target = math::UVec2;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+pub struct SurfaceResizeEvent(pub math::UVec2);
+impl Deref for SurfaceResizeEvent {
+    type Target = math::UVec2;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
 
 fn resize_event_handler(
     mut commands: Commands,
-    events: EventReader<ResizeEvent>,
-    swap_chain_desc: Res<wgpu::SwapChainDescriptor>,
-    // swap_chain: ResMut<wgpu::SwapChain>,
+    mut resize_events: EventReader<SurfaceResizeEvent>,
+    mut swap_chain_desc: ResMut<wgpu::SwapChainDescriptor>,
     gpu_device: Res<wgpu::Device>,
     drawing_surface: Res<wgpu::Surface>,
+    mut surface_size_res: ResMut<DrawingSurfaceSize>,
 ) {
-    let surface_size: math::UVec2;
-    // self.surface_size = surface_size;
-    for event in events.iter() {
-        surface_size = event.0.into();
+    let surface_size = resize_events.iter().last();
+    if let Some(SurfaceResizeEvent(surface_size)) = surface_size {
+        swap_chain_desc.width = surface_size.x;
+        swap_chain_desc.height = surface_size.y;
+        commands.insert_resource(gpu_device.create_swap_chain(&drawing_surface, &swap_chain_desc));
+        surface_size_res.0 = *surface_size;
     }
-    swap_chain_desc.width = surface_size.x;
-    swap_chain_desc.height = surface_size.y;
-    // commands.remove_resource(swap_chain);
-    commands.insert_resource(gpu_device.create_swap_chain(&drawing_surface, &swap_chain_desc));
-} */
+}
