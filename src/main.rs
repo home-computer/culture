@@ -17,9 +17,7 @@ use deps::{
     },
     parking_lot::RwLock,
     smartstring::alias::String,
-    tracing::{
-        info, subscriber::set_global_default as set_global_default_tracing_subscriber, trace, Level,
-    },
+    tracing::subscriber::set_global_default as set_global_default_tracing_subscriber,
     tracing_subscriber::FmtSubscriber,
     winit::{window::WindowId, *},
 };
@@ -28,7 +26,7 @@ use core::f64;
 use std::{sync::Arc, time::Instant};
 
 use asset::AssetsPlugin;
-use event::Events;
+use event::{EventReader, Events};
 use renderer::{
     camera::{ActiveCamera, CameraBundle, CameraProjection},
     model::{AddMeshes, Model, ModelVertex},
@@ -49,7 +47,7 @@ fn main() -> anyhow::Result<()> {
     let subscriber = FmtSubscriber::builder()
         // all spans/events with a level higher than TRACE (e.g, debug, info, warn, etc.)
         // will be written to stdout.
-        .with_max_level(Level::INFO)
+        .with_max_level(deps::tracing::Level::INFO)
         // completes the builder.
         .finish();
 
@@ -57,7 +55,7 @@ fn main() -> anyhow::Result<()> {
         .expect("setting default tracing subscriber failed");
 
     #[cfg(feature = "dylink")]
-    info!("dylink enabled");
+    deps::tracing::info!("dylink enabled");
 
     AppBevy::new()
         .with_plugin(AssetsPlugin)
@@ -195,6 +193,8 @@ pub struct AppBevy {
     last_render_time: Instant,
 }
 
+pub struct AppExitEvent;
+
 impl AppBevy {
     pub fn new() -> Self {
         let mut world = World::new();
@@ -229,9 +229,6 @@ impl AppBevy {
 
         let event_loop = event_loop::EventLoop::new();
         let window = window::WindowBuilder::new().build(&event_loop).unwrap();
-        world.insert_resource(window.id());
-        world.insert_resource(window);
-        world.insert_resource(ReportExecutionOrderAmbiguities);
 
         Self {
             world,
@@ -239,13 +236,13 @@ impl AppBevy {
             event_loop: Some(event_loop),
             last_render_time: Instant::now(),
         }
+        .with_resource(window.id())
+        .with_resource(window)
+        .with_resource(ReportExecutionOrderAmbiguities)
+        .with_event::<AppExitEvent>()
     }
 
-    /// Setup the application to manage events of type `T`.
-    ///
-    /// This is done by adding a `Resource` of type `Events::<T>`,
-    /// and inserting a `Events::<T>::update_system` system into `CoreStage::PreUpdate`.
-    pub fn add_event<T: Component>(&mut self) -> &mut Self {
+    pub fn with_event<T: Component>(mut self) -> Self {
         self.world.insert_resource(Events::<T>::default());
         self.schedule
             .add_system_to_stage(CoreStage::PreUpdate, Events::<T>::update_system.system());
@@ -292,6 +289,17 @@ impl AppBevy {
 
     pub fn with_resource<T: Component>(mut self, resource: T) -> Self {
         self.world.insert_resource(resource);
+        self
+    }
+
+    /// Setup the application to manage events of type `T`.
+    ///
+    /// This is done by adding a `Resource` of type `Events::<T>`,
+    /// and inserting a `Events::<T>::update_system` system into `CoreStage::PreUpdate`.
+    pub fn add_event<T: Component>(&mut self) -> &mut Self {
+        self.world.insert_resource(Events::<T>::default());
+        self.schedule
+            .add_system_to_stage(CoreStage::PreUpdate, Events::<T>::update_system.system());
         self
     }
 
@@ -348,16 +356,34 @@ impl AppBevy {
         use deps::winit::event::*;
         let winint_event_loop = self.event_loop.take().unwrap();
         self.last_render_time = std::time::Instant::now();
+        let mut exit_this_frame = false;
         winint_event_loop.run(move |event, _, control_flow| {
-            trace!("winit event: {:?}", event);
+            deps::tracing::trace!("winit event: {:?}", event);
+
+            let app_exit_events = self
+                .world
+                .get_resource_mut::<Events<AppExitEvent>>()
+                .unwrap();
+            if app_exit_events
+                .get_reader()
+                .iter(&app_exit_events)
+                .last()
+                .is_some()
+            {
+                // don't quit immediately as event might not be a `MainEventsCleared` event
+                exit_this_frame = true;
+            }
+
             match event {
                 Event::WindowEvent { window_id, event } => {
                     deps::tracing::debug!("window event: {:?}", event);
                     if window_id == *self.world.get_resource::<WindowId>().unwrap() {
                         match event {
-                            WindowEvent::CloseRequested => {
-                                *control_flow = event_loop::ControlFlow::Exit
-                            }
+                            WindowEvent::CloseRequested => self
+                                .world
+                                .get_resource_mut::<Events<AppExitEvent>>()
+                                .unwrap()
+                                .send(AppExitEvent),
                             WindowEvent::KeyboardInput { input, .. } => match input {
                                 KeyboardInput {
                                     state: ElementState::Pressed,
@@ -382,6 +408,11 @@ impl AppBevy {
                 }
                 Event::MainEventsCleared => {
                     self.update();
+
+                    // do this after update to give systems a chance to clean up while the AppExit event is in tow
+                    if exit_this_frame {
+                        *control_flow = event_loop::ControlFlow::Exit;
+                    }
                 }
                 _ => {}
             }
