@@ -1,13 +1,13 @@
 use deps::serde::{self, Deserialize, Serialize};
 
-use crate::math::{DQuat, DVec3};
+use crate::math::{DMat4, DQuat, DVec3};
 
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize, Default)]
 #[serde(crate = "self::serde")]
 pub struct Transform {
     pub translation: DVec3,
     pub rotation: DQuat,
-    pub scaling: DVec3,
+    pub scale: DVec3,
 }
 
 impl Transform {
@@ -34,5 +34,15 @@ impl Transform {
             rotation: DQuat::from_rotation_ypr(y_radians, x_radians, z_radians),
             ..Default::default()
         }
+    }
+    pub fn to_dmat(&self) -> DMat4 {
+        DMat4::from_scale_rotation_translation(self.scale, self.rotation, self.translation)
+    }
+}
+
+#[allow(clippy::from_over_into)]
+impl Into<DMat4> for Transform {
+    fn into(self) -> DMat4 {
+        self.to_dmat()
     }
 }

@@ -1,4 +1,4 @@
-use std::ops::Deref;
+use std::ops::{Deref, DerefMut};
 
 use deps::{
     anyhow::Error,
@@ -16,6 +16,8 @@ use deps::{
 use crate::{event::EventReader, math, AppBevy, Plugin};
 
 use crate::CoreStage;
+
+use self::camera::{ActiveCamera, CameraProjection};
 
 pub mod camera;
 pub mod instances;
@@ -215,6 +217,7 @@ impl Deref for SurfaceResizeEvent {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn resize_event_handler(
     mut commands: Commands,
     mut resize_events: EventReader<SurfaceResizeEvent>,
@@ -222,9 +225,21 @@ fn resize_event_handler(
     gpu_device: Res<wgpu::Device>,
     drawing_surface: Res<wgpu::Surface>,
     mut surface_size_res: ResMut<DrawingSurfaceSize>,
+    mut cameras: Query<&mut CameraProjection>,
+    active_camera: Option<Res<ActiveCamera>>,
 ) {
     let surface_size = resize_events.iter().last();
     if let Some(SurfaceResizeEvent(surface_size)) = surface_size {
+        let mut projection = cameras
+            .get_mut(active_camera.expect("no active camera found").0)
+            .unwrap();
+        match projection.deref_mut() {
+            CameraProjection::Ortho { .. } => {}
+            CameraProjection::Perspective { aspect_ratio, .. } => {
+                *aspect_ratio = surface_size.x as f64 / surface_size.y as f64;
+            }
+        }
+
         swap_chain_desc.width = surface_size.x;
         swap_chain_desc.height = surface_size.y;
         commands.insert_resource(gpu_device.create_swap_chain(&drawing_surface, &swap_chain_desc));

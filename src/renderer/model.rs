@@ -1,11 +1,11 @@
 use deps::{
     bevy::ecs::{self as bevy_ecs, prelude::*, system::SystemParam},
-    bytemuck, glam,
+    bytemuck,
     smartstring::alias::String,
     wgpu::{self, util::DeviceExt},
 };
 
-use crate::asset::AssetStorage;
+use crate::{asset::AssetStorage, math};
 
 use super::instances::{InstancedMesh, InstancedMeshRef};
 
@@ -16,7 +16,7 @@ pub trait Vertex {
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Zeroable, bytemuck::Pod)]
 pub struct ModelVertex {
-    pub position: glam::Vec3,
+    pub position: math::Vec3,
 }
 impl Vertex for ModelVertex {
     fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
@@ -87,14 +87,14 @@ impl AddMeshes<'_> {
         InstancedMeshRef::new(mesh_handle)
     }
 }
-
+/*
 #[test]
 fn huh() {
-    struct A {
-        borrow: &str,
-        own: String,
+    struct A<'a> {
+        borrow: &'a str,
+        own: std::string::String,
     }
-    fn return_temp() -> A {
+    fn return_temp() -> A<'_> {
         let string = "yee haw".to_owned();
         A {
             borrow: &string,
@@ -103,3 +103,4 @@ fn huh() {
     }
     let test = return_temp();
 }
+ */

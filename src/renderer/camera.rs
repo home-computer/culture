@@ -37,18 +37,18 @@ impl CamUniform {
 #[derive(Debug, Copy, Clone)]
 pub enum CameraProjection {
     Ortho {
-        near: f32, // hither
-        far: f32,  // yon
-        left: f32,
-        right: f32,
-        bottom: f32,
-        top: f32,
+        near: f64, // hither
+        far: f64,  // yon
+        left: f64,
+        right: f64,
+        bottom: f64,
+        top: f64,
     },
     Perspective {
-        near: f32, // hither
-        far: f32,  // yon
-        vertical_fov_radians: f32,
-        aspect_ratio: f32,
+        near: f64, // hither
+        far: f64,  // yon
+        vertical_fov_radians: f64,
+        aspect_ratio: f64,
     },
 }
 impl Default for CameraProjection {
@@ -57,7 +57,7 @@ impl Default for CameraProjection {
             far: 10.,
             near: 0.,
             aspect_ratio: 1.,
-            vertical_fov_radians: 40. * (1.0 / math::DEGREE_TO_RADIAN_RATIO as f32),
+            vertical_fov_radians: 40. * (1.0 / math::DEGREE_TO_RADIAN_RATIO),
         }
     }
 }
@@ -66,37 +66,43 @@ impl CameraProjection {
     #[inline]
     pub fn get_cam_uniform(&self, transform: &Transform) -> CamUniform {
         CamUniform {
-            position: math::Vec4::from(((transform.translation.as_f32()), 1.)),
-            view_projection: self.view_projection_matrix(transform),
+            position: math::DVec4::from(((transform.translation), 1.)).as_f32(),
+            view_projection: (self.projection_matrix()
+                * CameraProjection::view_matrix_2(transform))
+            .as_f32(),
         }
     }
 
     #[inline]
-    pub fn view_projection_matrix(&self, transform: &Transform) -> math::Mat4 {
-        self.projection_matrix() * CameraProjection::view_matrix(transform)
-    }
-    #[inline]
-    pub fn view_projection_matrix_2(&self, transform: &Transform) -> math::Mat4 {
-        self.projection_matrix() * CameraProjection::view_matrix_2(transform)
-    }
-
-    #[inline]
-    pub fn view_matrix(transform: &Transform) -> math::Mat4 {
+    pub fn view_matrix(xform: &Transform) -> math::DMat4 {
         /* let look_at =
             transform.rotation * math::DQuat::from(math::DVec4::Z) * transform.rotation.conjugate();
         let up =
             transform.rotation * math::DQuat::from(math::DVec4::Y) * transform.rotation.conjugate(); */
 
-        let look_at = transform.rotation * math::DVec3::Z;
+        // let eye_pos = transform.translation;
+        /* let eye_pos = math::DVec3::ZERO;
+        let look_dir = transform.rotation * math::DVec3::Z;
         let up = transform.rotation * math::DVec3::Y;
-        math::Mat4::look_at_rh(
-            transform.translation.as_f32(),
-            look_at.as_f32(),
-            up.as_f32(),
-        )
+
+        // let view = (eye_pos -look_at).normalized();
+        let view = -look_dir;
+        let right = -(view.cross(up)).normalize();
+        let up = view.cross(right);
+        math::DMat4::from_cols_array_2d(&[
+            [right.x, up.x, view.x, 0.],
+            [right.y, up.y, view.y, 0.],
+            [right.z, up.z, view.z, 0.],
+            [
+                -eye_pos.dot(right),
+                -eye_pos.dot(up),
+                -eye_pos.dot(view),
+                1.,
+            ],
+        ]) */
+        math::DMat4::from_rotation_translation(xform.rotation, xform.translation).inverse()
     }
 
-    /// FIXME:: this has broken
     /// This assumes assumes the world space origin is the camera
     /// not just view space, world space
     /// Be sure to translate all your transforms relative to the camera
@@ -104,29 +110,30 @@ impl CameraProjection {
     // Lifted from Real-Time Rendering (4th. Ed) - Akienne-Moller et. al.
     // Chap 4 - 4.7 Projections
     #[inline]
-    pub fn view_matrix_2(transform: &Transform) -> math::Mat4 {
-        let look_at = transform.rotation * math::DVec3::Z;
-        let look_at = look_at - transform.translation;
-        let look_at: math::Vec3A = look_at.as_f32().into();
+    pub fn view_matrix_2(transform: &Transform) -> math::DMat4 {
+        math::DMat4::from_quat(transform.rotation).inverse()
+        /*
+        let look_dir = transform.rotation * math::DVec3::Z;
+        // let look_dir = look_dir - transform.translation;
 
         let up = transform.rotation * math::DVec3::Y;
-        let up: math::Vec3A = up.as_f32().into();
+
         // normalized vector from target to camera
-        let view = -look_at.normalize();
+        let view = look_dir;
         let right = -(view.cross(up)).normalize();
         let up = view.cross(right);
-        math::Mat4::from_cols_array_2d(&[
+        math::DMat4::from_cols_array_2d(&[
             [right.x, up.x, view.x, 0.],
             [right.y, up.y, view.y, 0.],
             [right.z, up.z, view.z, 0.],
             [0., 0., 0., 1.],
-        ])
+        ]) */
     }
 
     // Modifed from Real-Time Rendering (4th. Ed) - Akienne-Moller et. al.
     // Chap 4 - 4.7 Projections
     #[inline]
-    pub fn projection_matrix(&self) -> math::Mat4 {
+    pub fn projection_matrix(&self) -> math::DMat4 {
         match self {
             CameraProjection::Ortho {
                 near,
@@ -136,7 +143,7 @@ impl CameraProjection {
                 bottom,
                 top,
             } => {
-                math::Mat4::from_cols_array_2d(&[
+                math::DMat4::from_cols_array_2d(&[
                     [2. / (right - left), 0., 0., 0.],
                     [0., 2. / (top - bottom), 0., 0.],
                     [0., 0., 1. / (near - far), 0.],
@@ -147,7 +154,7 @@ impl CameraProjection {
                         1.,
                     ],
                 ])
-                // math::Mat4::orthographic_rh(*left, *right, *bottom, *top, *near, *far)
+                // math::DMat4::orthographic_rh(*left, *right, *bottom, *top, *near, *far)
             }
             CameraProjection::Perspective {
                 near,
@@ -157,13 +164,13 @@ impl CameraProjection {
             } => {
                 let c = 1. / (0.5 * vertical_fov_radians).tan();
                 let r = far / (near - far);
-                math::Mat4::from_cols_array_2d(&[
+                math::DMat4::from_cols_array_2d(&[
                     [c / aspect_ratio, 0., 0., 0.],
                     [0., c, 0., 0.],
                     [0., 0., r, -1.],
                     [0., 0., r * near, 0.],
                 ])
-                // math::Mat4::perspective_rh(*vertical_fov_radians, *aspect_ratio, *near, *far)
+                // math::DMat4::perspective_rh(*vertical_fov_radians, *aspect_ratio, *near, *far)
             }
         }
     }
@@ -209,4 +216,82 @@ pub mod systems {
             bytemuck::bytes_of(&projection.get_cam_uniform(xform)),
         );
     }
+}
+
+#[test]
+fn feature() {
+    use super::instances::*;
+
+    let mesh: &[math::Vec4] = &[
+        [0., 1., 0., 1.].into(),
+        [-1., -1., 0., 1.].into(),
+        [1., -1., 0., 1.].into(),
+    ][..];
+
+    let xforms = (-50..50)
+        .into_iter()
+        .filter(|n| n % 5 == 0)
+        .flat_map(move |row| {
+            (-25..25)
+                .into_iter()
+                .filter(|n| n % 5 == 0)
+                .flat_map(move |column| {
+                    (-50..50)
+                        .into_iter()
+                        .filter(|n| n % 5 == 0)
+                        .map(move |depth| Transform {
+                            scale: math::DVec3::ONE,
+                            translation: [row as f64, column as f64, depth as f64].into(),
+                            ..Default::default()
+                        })
+                })
+        })
+        .collect::<Vec<_>>();
+
+    let proj = CameraProjection::Perspective {
+        far: 100.,
+        near: 0.,
+        aspect_ratio: 1.,
+        vertical_fov_radians: 40. * (1.0 / math::DEGREE_TO_RADIAN_RATIO),
+    };
+    let mut output = vec![];
+    for ii in 0..5 {
+        let cam_xform = Transform {
+            translation: [0., ii as f64, 0.].into(),
+            ..Default::default()
+        };
+        let vproj_mat = proj.get_cam_uniform(&cam_xform);
+        let model_mats = xforms
+            .iter()
+            .map(|xform| InstanceRaw::from(xform))
+            .collect::<Vec<_>>();
+        output.push(
+            model_mats
+                .into_iter()
+                .flat_map(|inst| {
+                    mesh.iter()
+                        .cloned()
+                        .map(move |v| vproj_mat.view_projection * (inst.transform * v))
+                })
+                .collect::<Vec<_>>(),
+        );
+    }
+    let mut equal_count = 0;
+    for ii in 0..output.len() {
+        for jj in 0..output.len() {
+            /* if ii != jj && output[ii].iter().eq(output[jj].iter()) {
+                equal_count += 1;
+            } */
+            if ii != jj
+                && output[ii]
+                    .iter()
+                    .zip(output[jj].iter())
+                    // .all(|(a, b)| (a.x - b.x + a.y - b.y + a.z - b.z + a.w - b.w) < f32::EPSILON)
+                    .all(|(a, b)| (*a - *b).length() < f32::EPSILON)
+            {
+                equal_count += 1;
+            }
+        }
+    }
+    dbg!(equal_count);
 }

@@ -146,14 +146,13 @@ mod render_pass_systems {
                     }],
                     depth_stencil_attachment: None,
                 });
-            render_pass.push_debug_group("render data");
+            render_pass.push_debug_group("rendering");
             render_pass.set_pipeline(&main_pass.main_pipeline);
 
-            // bind uniforms
-            render_pass.set_bind_group(0, &active_camera_resources.bind_group, &[]);
-
             render_pass.push_debug_group("binding uniforms");
-            // draw models
+            render_pass.set_bind_group(0, &active_camera_resources.bind_group, &[]);
+            render_pass.pop_debug_group();
+
             render_pass.push_debug_group("drawing models");
             let mut draw_calls = 0;
             for (_, mesh) in meshes.iter() {
@@ -171,6 +170,7 @@ mod render_pass_systems {
                 draw_calls += 1;
             }
             deps::tracing::trace!("{} draw calls", draw_calls);
+            render_pass.pop_debug_group();
             /* for (model) in models.iter().filter(|mesh| mesh.visible) {
                 let mesh = meshes.get_from_id(&model.mesh_ref.mesh_id).unwrap();
                 render_pass.insert_debug_marker(
@@ -210,7 +210,7 @@ impl Plugin for MainRenderPassPlugin {
                     )
                     .add_system_to_stage(
                         RenderStage::PreDraw,
-                        instances::systems::update_instance_buffers.system(),
+                        instances::systems::update_instance_buffers_2.system(),
                     )
                     .add_system_to_stage(RenderStage::Draw, render_pass_systems::draw.system())
             });

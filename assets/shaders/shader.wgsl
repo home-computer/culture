@@ -5,10 +5,10 @@ struct CamUniform{
 };
 
 struct TransformInput {
-    [[location(5)]] model_matrix_0: vec3<f32>;
-    [[location(6)]] model_matrix_1: vec3<f32>;
-    [[location(7)]] model_matrix_2: vec3<f32>;
-    [[location(8)]] model_matrix_3: vec3<f32>;
+    [[location(5)]] col_0: vec3<f32>;
+    [[location(6)]] col_1: vec3<f32>;
+    [[location(7)]] col_2: vec3<f32>;
+    [[location(8)]] col_3: vec3<f32>;
 };
 
 [[group(0), binding(0)]]
@@ -21,13 +21,13 @@ fn vs_main(
     instance_tform: TransformInput,
 ) -> [[builtin(position)]] vec4<f32> {
      const model_matrix: mat4x4<f32> = mat4x4<f32>(
-        instance_tform.model_matrix_0,
-        instance_tform.model_matrix_1,
-        instance_tform.model_matrix_2,
-        instance_tform.model_matrix_3
+        instance_tform.col_0,
+        instance_tform.col_1,
+        instance_tform.col_2,
+        instance_tform.col_3
     );
+    // const tr_model_matrix: mat4x4<f32> = transpose(model_matrix);
     return cam_uniform.view_projection * model_matrix * vec4<f32>(position, 1.0);
-    // return cam_uniform.view_projection * vec4<f32>(position, 1.0);
 }
 
 [[stage(fragment)]]
