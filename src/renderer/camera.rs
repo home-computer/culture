@@ -9,7 +9,10 @@ use deps::{
     wgpu,
 };
 
-use crate::{math, transform::Transform};
+use crate::{
+    math,
+    transform::{GlobalTransform, Transform},
+};
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Zeroable, Pod)]
@@ -64,7 +67,7 @@ impl Default for CameraProjection {
 
 impl CameraProjection {
     #[inline]
-    pub fn get_cam_uniform(&self, transform: &Transform) -> CamUniform {
+    pub fn get_cam_uniform(&self, transform: &GlobalTransform) -> CamUniform {
         CamUniform {
             position: math::DVec4::from(((transform.translation), 1.)).as_f32(),
             view_projection: (self.projection_matrix()
@@ -74,7 +77,7 @@ impl CameraProjection {
     }
 
     #[inline]
-    pub fn view_matrix(xform: &Transform) -> math::DMat4 {
+    pub fn view_matrix(xform: &GlobalTransform) -> math::DMat4 {
         /* let look_at =
             transform.rotation * math::DQuat::from(math::DVec4::Z) * transform.rotation.conjugate();
         let up =
@@ -110,7 +113,7 @@ impl CameraProjection {
     // Lifted from Real-Time Rendering (4th. Ed) - Akienne-Moller et. al.
     // Chap 4 - 4.7 Projections
     #[inline]
-    pub fn view_matrix_2(transform: &Transform) -> math::DMat4 {
+    pub fn view_matrix_2(transform: &GlobalTransform) -> math::DMat4 {
         math::DMat4::from_quat(transform.rotation).inverse()
         /*
         let look_dir = transform.rotation * math::DVec3::Z;
@@ -179,7 +182,17 @@ impl CameraProjection {
 #[derive(Bundle)]
 pub struct CameraBundle {
     pub transform: Transform,
+    pub global_transform: GlobalTransform,
     pub projection: CameraProjection,
+}
+impl CameraBundle {
+    pub fn new(transform: Transform, projection: CameraProjection) -> CameraBundle {
+        CameraBundle {
+            global_transform: transform.clone().into(),
+            transform,
+            projection,
+        }
+    }
 }
 
 pub struct ActiveCamera(pub Entity);
@@ -201,7 +214,7 @@ pub struct ActiveCameraResources {
 pub mod systems {
     use super::*;
     pub fn update_cam_uniform_buffer(
-        cameras: Query<(&Transform, &CameraProjection)>,
+        cameras: Query<(&GlobalTransform, &CameraProjection)>,
         cmd_queue: Res<wgpu::Queue>,
         active_camera: Option<Res<ActiveCamera>>,
         active_camera_resources: Res<ActiveCameraResources>,
@@ -239,7 +252,7 @@ fn feature() {
                     (-50..50)
                         .into_iter()
                         .filter(|n| n % 5 == 0)
-                        .map(move |depth| Transform {
+                        .map(move |depth| GlobalTransform {
                             scale: math::DVec3::ONE,
                             translation: [row as f64, column as f64, depth as f64].into(),
                             ..Default::default()
@@ -256,7 +269,7 @@ fn feature() {
     };
     let mut output = vec![];
     for ii in 0..5 {
-        let cam_xform = Transform {
+        let cam_xform = GlobalTransform {
             translation: [0., ii as f64, 0.].into(),
             ..Default::default()
         };

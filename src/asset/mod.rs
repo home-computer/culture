@@ -8,6 +8,7 @@ use std::{
 };
 
 mod assets;
+pub mod gltf;
 
 pub use assets::*;
 
@@ -141,8 +142,13 @@ impl AssetLoader {
     pub fn load_asset<T: LoadableAsset, P: AsRef<path::Path>>(&self, p: P) -> Result<T> {
         match self {
             AssetLoader::LoadFromFS { path_prefix } => {
-                let mut file = fs::File::open(path_prefix.join(p))?;
-                Ok(T::new_from_file(&mut file))
+                let path = path_prefix.join(p);
+                deps::tracing::info!(
+                    "loading asset at : {:?} as :{:?}",
+                    path,
+                    std::any::type_name::<T>()
+                );
+                T::new_from_path(path)
             }
         }
     }
@@ -151,6 +157,10 @@ impl AssetLoader {
 pub trait Asset {}
 impl<T> Asset for T {}
 
-pub trait LoadableAsset: Asset {
-    fn new_from_file(file: &mut fs::File) -> Self;
+pub trait LoadableAsset: Asset + Sized {
+    fn new_from_file(file: &mut fs::File) -> Result<Self>;
+    fn new_from_path<P: AsRef<path::Path>>(p: P) -> Result<Self> {
+        let mut file = fs::File::open(p)?;
+        Self::new_from_file(&mut file)
+    }
 }

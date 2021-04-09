@@ -8,7 +8,7 @@ use std::{borrow::Cow, path::PathBuf};
 use crate::{
     asset::{AssetId, AssetMaster, AssetStorage, PlaintextFile},
     math,
-    transform::Transform,
+    transform::GlobalTransform,
     AppBevy, Plugin,
 };
 
@@ -30,9 +30,9 @@ pub struct MainRenderPass {
     pub clear_color: wgpu::Color,
 }
 
-mod render_pass_systems {
-    use super::*;
+pub struct MainRenderPassPlugin;
 
+impl MainRenderPassPlugin {
     #[allow(clippy::too_many_arguments)]
     pub fn setup_render_pass(
         mut commands: Commands,
@@ -46,10 +46,12 @@ mod render_pass_systems {
                 gpu_device.create_bind_group_layout(&CamUniform::BIND_GROUP_LAYOUT_DESC);
             let uniform_buffer = gpu_device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("CamUniform buffer"),
-                contents: &bytemuck::bytes_of(
-                    &CameraProjection::default()
-                        .get_cam_uniform(&Transform::from_translation(-math::DVec3::Z)),
-                ),
+                contents: &bytemuck::bytes_of(&CameraProjection::default().get_cam_uniform(
+                    &GlobalTransform {
+                        translation: -math::DVec3::Z,
+                        ..Default::default()
+                    },
+                )),
                 usage: wgpu::BufferUsage::UNIFORM | wgpu::BufferUsage::COPY_DST,
             });
             let bind_group = gpu_device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -107,7 +109,9 @@ mod render_pass_systems {
                         targets: &[swap_chain_format.0.clone().into()],
                     }),
                     primitive: wgpu::PrimitiveState {
-                        // cull_mode: Some(wgpu::Face::Back),
+                        front_face: wgpu::FrontFace::Ccw,
+                        cull_mode: Some(wgpu::Face::Back),
+                        // strip_index_format: Some(wgpu::IndexFormat::Uint16),
                         ..Default::default()
                     },
                     depth_stencil: None,
@@ -165,8 +169,24 @@ mod render_pass_systems {
                 );
                 render_pass.set_vertex_buffer(0, mesh.mesh.vertex_buffer.slice(..));
                 render_pass.set_vertex_buffer(1, mesh.instance_buffer.slice(..));
-                render_pass.insert_debug_marker("Draw!");
-                render_pass.draw(0..mesh.mesh.vertex_count, 0..mesh.instance_count as u32);
+
+                if let Some(indices) = &mesh.mesh.indices {
+                    render_pass.set_index_buffer(
+                        indices.index_buffer.slice(..),
+                        wgpu::IndexFormat::Uint16,
+                    );
+
+                    render_pass.insert_debug_marker("Draw!");
+                    render_pass.draw_indexed(
+                        0..indices.index_count,
+                        0,
+                        0..mesh.instance_count as u32,
+                    );
+                } else {
+                    render_pass.insert_debug_marker("Draw!");
+                    render_pass.draw(0..mesh.mesh.vertex_count, 0..mesh.instance_count as u32);
+                }
+
                 draw_calls += 1;
             }
             deps::tracing::trace!("{} draw calls", draw_calls);
@@ -192,12 +212,11 @@ mod render_pass_systems {
     }
 }
 
-pub struct MainRenderPassPlugin;
-
 impl Plugin for MainRenderPassPlugin {
     fn build(&self, app: &mut AppBevy) {
         app.add_startup_system(
-            render_pass_systems::setup_render_pass
+            crate::StartupStage::SetupSystems,
+            Self::setup_render_pass
                 .system()
                 .label(RendererPassSystemLabels::SetupRenderPass),
         );
@@ -212,7 +231,7 @@ impl Plugin for MainRenderPassPlugin {
                         RenderStage::PreDraw,
                         instances::systems::update_instance_buffers_2.system(),
                     )
-                    .add_system_to_stage(RenderStage::Draw, render_pass_systems::draw.system())
+                    .add_system_to_stage(RenderStage::Draw, Self::draw.system())
             });
 
         app.add_resource(AssetStorage::<wgpu::ShaderModule>::new())

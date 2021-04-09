@@ -5,7 +5,11 @@ use deps::{
     wgpu::{self, util::DeviceExt},
 };
 
-use crate::{asset::AssetStorage, math};
+use crate::{
+    asset::AssetStorage,
+    math,
+    transform::{GlobalTransform, Transform},
+};
 
 use super::instances::{InstancedMesh, InstancedMeshRef};
 
@@ -14,9 +18,19 @@ pub trait Vertex {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug, bytemuck::Zeroable, bytemuck::Pod)]
+#[derive(Copy, Clone, Debug, bytemuck::Zeroable, bytemuck::Pod, Default)]
 pub struct ModelVertex {
     pub position: math::Vec3,
+    // pub normal: math::Vec3,
+    // pub tangent: math::Vec3,
+    // pub tex_coords: math::Vec2,
+    /*
+    position: [f32; 3],
+    tex_coords: [f32; 2],
+    normal: [f32; 3],
+    tangent: [f32; 3],
+    bitangent: [f32; 3],
+     */
 }
 impl Vertex for ModelVertex {
     fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
@@ -30,17 +44,86 @@ impl Vertex for ModelVertex {
                     shader_location: 0,
                     offset: 0,
                 },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x3,
+                    shader_location: 1,
+                    offset: 1 * std::mem::size_of::<math::Vec3>() as u64,
+                },
+                /* wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x3,
+                    shader_location: 2,
+                    offset: 2 * std::mem::size_of::<math::Vec3>() as u64,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x2,
+                    shader_location: 3,
+                    offset: 3 * std::mem::size_of::<math::Vec3>() as u64,
+                }, */
             ],
         }
     }
 }
+/*
+pub enum Indices<'a> {
+    // U8(&'a [u8]),
+    U16(&'a [u16]),
+    U32(&'a [u32]),
+}
+impl Indices<'_> {
+    fn len(&self) -> usize {
+        match self {
+            Indices::U16(indices) => indices.len(),
+            Indices::U32(indices) => indices.len(),
+        }
+    }
+    fn get_format(&self) -> wgpu::IndexFormat {
+        match self {
+            // Indices::U8(_) => {wgpu::IndexFormat::}
+            Indices::U16(_) => wgpu::IndexFormat::Uint16,
+            Indices::U32(_) => wgpu::IndexFormat::Uint32,
+        }
+    }
+    fn get_buffer(&self) -> &'_ [u8] {
+        match self {
+            // Indices::U8(buff) => {buff}
+            Indices::U16(indices) => bytemuck::cast_slice(indices),
+            Indices::U32(indices) => bytemuck::cast_slice(indices),
+        }
+    }
+}
+ */
 
 pub struct Mesh {
     pub name: String,
     pub vertex_buffer: wgpu::Buffer,
     pub vertex_count: u32,
-    // pub index_buffer: wgpu::Buffer,
-    // pub index_count: u32,
+    pub indices: Option<MeshIndices>,
+}
+
+pub struct MeshIndices {
+    pub index_buffer: wgpu::Buffer,
+    // pub index_format: wgpu::IndexFormat,
+    pub index_count: u32,
+    pub first_vertex: u16,
+}
+
+#[derive(Bundle)]
+pub struct VisibleBundle {
+    model: Model,
+    transform: Transform,
+    global_transform: GlobalTransform,
+}
+impl VisibleBundle {
+    pub fn new(mesh_ref: InstancedMeshRef, transform: Transform) -> VisibleBundle {
+        VisibleBundle {
+            model: Model {
+                mesh_ref,
+                visible: true,
+            },
+            global_transform: transform.clone().into(),
+            transform,
+        }
+    }
 }
 
 pub struct Model {
@@ -59,6 +142,8 @@ impl AddMeshes<'_> {
         &mut self,
         name: impl Into<String>,
         vertcies: &[ModelVertex],
+        // indices: Option<Indices>,
+        indices: Option<&[u16]>,
     ) -> InstancedMeshRef {
         let name = name.into();
         let instance_buffer_desc = wgpu::BufferDescriptor {
@@ -68,6 +153,19 @@ impl AddMeshes<'_> {
             size: wgpu::BufferAddress::MIN,
             mapped_at_creation: false,
         };
+        let indices = indices.map(|i| MeshIndices {
+            index_count: i.len() as u32,
+            first_vertex: i[0],
+            index_buffer: self
+                .gpu_device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    // label: Some(format!("{} index buffer", name).into()),
+                    label: Some(&name),
+                    contents: bytemuck::cast_slice(i),
+                    usage: wgpu::BufferUsage::INDEX,
+                }),
+            // index_format: i.get_format(),
+        });
         let mesh_handle = self.mesh_store.add(InstancedMesh {
             instance_buffer: self.gpu_device.create_buffer(&instance_buffer_desc),
             instance_buffer_desc,
@@ -82,6 +180,7 @@ impl AddMeshes<'_> {
                 ),
                 name,
                 vertex_count: vertcies.len() as u32,
+                indices,
             },
         });
         InstancedMeshRef::new(mesh_handle)

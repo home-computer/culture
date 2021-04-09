@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use crate::{
     asset::{AssetHandle, AssetId, AssetStorage},
     math::{DMat4, Mat4},
-    transform::Transform,
+    transform::GlobalTransform,
 };
 
 use super::{
@@ -19,9 +19,9 @@ pub struct InstanceRaw {
     pub transform: Mat4,
 }
 
-impl From<&Transform> for InstanceRaw {
+impl From<&GlobalTransform> for InstanceRaw {
     #[inline]
-    fn from(t: &Transform) -> Self {
+    fn from(t: &GlobalTransform) -> Self {
         Self {
             transform: DMat4::from_scale_rotation_translation(t.scale, t.rotation, t.translation)
                 .as_f32(),
@@ -97,7 +97,11 @@ pub mod systems {
     pub fn update_instance_buffers(
         cmd_queue: Res<wgpu::Queue>,
         gpu_device: Res<wgpu::Device>,
-        mut visual_entts: Query<(&mut Model, &Transform, ChangeTrackers<Transform>)>,
+        mut visual_entts: Query<(
+            &mut Model,
+            &GlobalTransform,
+            ChangeTrackers<GlobalTransform>,
+        )>,
         mut meshes: ResMut<AssetStorage<InstancedMesh>>,
     ) {
         let mesh_buckets = visual_entts
@@ -162,9 +166,13 @@ pub mod systems {
     pub fn update_instance_buffers_2(
         cmd_queue: Res<wgpu::Queue>,
         gpu_device: Res<wgpu::Device>,
-        mut visual_entts: Query<(&mut Model, &Transform, ChangeTrackers<Transform>)>,
+        mut visual_entts: Query<(
+            &mut Model,
+            &GlobalTransform,
+            ChangeTrackers<GlobalTransform>,
+        )>,
         mut meshes: ResMut<AssetStorage<InstancedMesh>>,
-        cameras: Query<(&Transform, ChangeTrackers<Transform>), With<CameraProjection>>,
+        cameras: Query<(&GlobalTransform, ChangeTrackers<GlobalTransform>), With<CameraProjection>>,
         active_camera: Res<ActiveCamera>,
     ) {
         let (camera_xform, camera_changed) = cameras
@@ -189,6 +197,9 @@ pub mod systems {
         let mut dirty_buckets = 0;
         mesh_buckets
             .into_iter()
+            /* .inspect(|(id, ((members, _)))| {
+                deps::tracing::info!("mesh {:?} has {} members", id, members.len())
+            }) */
             // only update instance buffer if there are changes
             .filter(|item| item.1 .1 || camera_changed.is_changed())
             // update the index buffer for each model

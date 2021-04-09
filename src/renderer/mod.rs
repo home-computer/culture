@@ -13,7 +13,10 @@ use deps::{
     winit::window::Window,
 };
 
-use crate::{event::EventReader, math, AppBevy, Plugin};
+use crate::{
+    event::{EventReader, EventWriter},
+    math, AppBevy, Plugin,
+};
 
 use crate::CoreStage;
 
@@ -38,12 +41,54 @@ pub enum RendererSystemLabels {
     SubmitEncoder,
 }
 
-mod renderer_systems {
-    use crate::event::EventWriter;
+#[derive(Debug, Hash, PartialEq, Eq, Clone, StageLabel)]
+pub enum RenderStage {
+    PreDraw,
+    Draw,
+    PostDraw,
+}
 
-    use super::*;
+pub struct RendererPlugin;
 
-    pub fn setup_wgpu(mut commands: Commands, window: Res<Window>) {
+impl Plugin for RendererPlugin {
+    fn build(&self, app: &mut AppBevy) {
+        app.add_startup_system(
+            crate::StartupStage::SetupScaffolding,
+            Self::setup_wgpu
+                .system()
+                .label(RendererSystemLabels::SetupWgpu),
+        );
+        app.schedule.add_stage_after(
+            CoreStage::PostUpdate,
+            RenderStage::Draw,
+            Schedule::default()
+                .with_run_criteria(Self::setup_encoder.system())
+                .with_stage(RenderStage::PreDraw, SystemStage::parallel())
+                .with_stage(RenderStage::Draw, SystemStage::parallel())
+                .with_stage_after(
+                    RenderStage::Draw,
+                    RenderStage::PostDraw,
+                    SystemStage::parallel(),
+                ),
+        );
+        app.schedule
+            .stage(RenderStage::Draw, |schedule: &mut Schedule| {
+                schedule.add_system_to_stage(
+                    RenderStage::PostDraw,
+                    Self::submit_encoder
+                        .system()
+                        .label(RendererSystemLabels::SubmitEncoder),
+                )
+            });
+        app.world.insert_non_send(ActiveRenderContext::default());
+
+        app.add_event::<SurfaceResizeEvent>()
+            .add_system(resize_event_handler.system());
+    }
+}
+
+impl RendererPlugin {
+    fn setup_wgpu(mut commands: Commands, window: Res<Window>) {
         block_on(async {
             let surface_size = {
                 let window_size = window.inner_size();
@@ -102,7 +147,7 @@ mod renderer_systems {
         });
     }
 
-    pub fn setup_encoder(
+    fn setup_encoder(
         mut active_context: NonSendMut<ActiveRenderContext>,
         gpu_device: Res<wgpu::Device>,
         swap_chain: Res<wgpu::SwapChain>,
@@ -140,7 +185,7 @@ mod renderer_systems {
         }
     }
 
-    pub fn submit_encoder(
+    fn submit_encoder(
         // mut commands: Commands,
         cmd_queue: Res<wgpu::Queue>,
         mut active_cmd_encoder: NonSendMut<ActiveRenderContext>,
@@ -151,51 +196,6 @@ mod renderer_systems {
         }
         // take frame and drop it
         if let Some(_frame) = active_cmd_encoder.swapchain_frame.take() {}
-    }
-}
-
-#[derive(Debug, Hash, PartialEq, Eq, Clone, StageLabel)]
-pub enum RenderStage {
-    PreDraw,
-    Draw,
-    PostDraw,
-}
-
-pub struct RendererPlugin;
-
-impl Plugin for RendererPlugin {
-    fn build(&self, app: &mut AppBevy) {
-        app.add_early_startup_system(
-            renderer_systems::setup_wgpu
-                .system()
-                .label(RendererSystemLabels::SetupWgpu),
-        );
-        app.schedule.add_stage_after(
-            CoreStage::PostUpdate,
-            RenderStage::Draw,
-            Schedule::default()
-                .with_run_criteria(renderer_systems::setup_encoder.system())
-                .with_stage(RenderStage::PreDraw, SystemStage::parallel())
-                .with_stage(RenderStage::Draw, SystemStage::parallel())
-                .with_stage_after(
-                    RenderStage::Draw,
-                    RenderStage::PostDraw,
-                    SystemStage::parallel(),
-                ),
-        );
-        app.schedule
-            .stage(RenderStage::Draw, |schedule: &mut Schedule| {
-                schedule.add_system_to_stage(
-                    RenderStage::PostDraw,
-                    renderer_systems::submit_encoder
-                        .system()
-                        .label(RendererSystemLabels::SubmitEncoder),
-                )
-            });
-        app.world.insert_non_send(ActiveRenderContext::default());
-
-        app.add_event::<SurfaceResizeEvent>()
-            .add_system(resize_event_handler.system());
     }
 }
 

@@ -27,9 +27,16 @@ use deps::{
 };
 
 use core::f64;
-use std::{sync::Arc, time::Instant};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
-use asset::AssetsPlugin;
+use asset::{
+    gltf::{GltfPlugin, LoadGltf},
+    AssetsPlugin,
+};
 use event::{EventReader, Events};
 use renderer::{
     camera::{ActiveCamera, CameraBundle, CameraProjection},
@@ -37,7 +44,7 @@ use renderer::{
     render_pass::MainRenderPassPlugin,
     RendererPlugin, SurfaceResizeEvent,
 };
-use transform::Transform;
+use transform::{GlobalTransform, Parent, Transform, TransformPlugin};
 
 pub mod asset;
 // pub mod ecs;
@@ -45,6 +52,9 @@ pub mod event;
 pub mod math;
 pub mod renderer;
 pub mod transform;
+
+const INITIAL_TRANSLATION: math::DVec3 = math::const_dvec3!([0., 0., 0.]);
+// const INITIAL_TRANSLATION: math::DVec3 = math::const_dvec3!([1000000., 1000000., 1000000.]);
 
 fn main() -> anyhow::Result<()> {
     // a builder for `FmtSubscriber`.
@@ -63,62 +73,102 @@ fn main() -> anyhow::Result<()> {
 
     AppBevy::new()
         .with_plugin(AssetsPlugin)
+        .with_plugin(TransformPlugin)
         .with_plugin(RendererPlugin)
         .with_plugin(MainRenderPassPlugin)
-        .with_late_startup_system(add_shit_to_draw.system())
+        .with_plugin(GltfPlugin)
         .with_resource(CameraMovementSettings {
             angular_speed: std::f64::consts::PI / 2.,
             linear_speed: 20.0,
             shift_multiplier: 4.0,
             ..Default::default()
         })
+        .with_startup_system(StartupStage::SpawnEntities, add_gltf_to_draw.system())
+        .with_startup_system(StartupStage::SpawnEntities, add_shit_to_draw.system())
         .with_system(move_camera_system.system())
-        .with_system(rotate_triangles_system.system())
+        .with_system(rotate_diamonds_system.system())
+        // .with_system(check_visual_entts.system())
         .run();
 }
 
 fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
+    let parent: Parent = commands
+        .spawn_bundle((
+            Transform {
+                translation: INITIAL_TRANSLATION + [50., 50., -100.].into(),
+                ..Default::default()
+            },
+            GlobalTransform::default(),
+        ))
+        .id()
+        .into();
     let mesh_ref = meshes.add_mesh(
-        "triangles",
+        "diamonds",
         &[
             ModelVertex {
-                position: [0., 1., 0.].into(),
+                position: [0., 1., 0.1].into(),
             },
             ModelVertex {
-                position: [-1., -1., 0.].into(),
+                position: [-1., 0., 0.1].into(),
             },
             ModelVertex {
-                position: [1., -1., 0.].into(),
+                position: [0., -1., 0.1].into(),
+            },
+            ModelVertex {
+                position: [1., 0., 0.1].into(),
+            },
+            ModelVertex {
+                position: [0., 1., -0.1].into(),
+            },
+            ModelVertex {
+                position: [-1., 0., -0.1].into(),
+            },
+            ModelVertex {
+                position: [0., -1., -0.1].into(),
+            },
+            ModelVertex {
+                position: [1., 0., -0.1].into(),
             },
         ][..],
+        // Some(Indices::U32(&[0, 1, 2, 2, 3, 0])),
+        Some(&[
+            0, 1, 3, 1, 2, 3, // front
+            7, 5, 4, 7, 6, 5, // back
+            0, 3, 4, 3, 7, 4, // top right
+            0, 4, 1, 4, 5, 1, // top left
+            2, 6, 7, 7, 3, 2, // bottom right
+            2, 1, 5, 5, 6, 2, // bottom right
+        ]),
     );
-    let initial_translation: math::DVec3 = [1000000., 1000000., 1000000.].into();
     commands.spawn_batch(
         (-50..50)
             .into_iter()
-            .filter(|n| n % 5 == 0)
+            .filter(|n| n % 5 == 0 && *n != 0)
             .flat_map(move |row| {
                 let mesh_ref = mesh_ref.clone();
+                let parent = parent.clone();
                 (-25..25)
                     .into_iter()
-                    .filter(|n| n % 5 == 0)
+                    .filter(|n| n % 5 == 0 && *n != 0)
                     .flat_map(move |column| {
                         let mesh_ref = mesh_ref.clone();
+                        let parent = parent.clone();
                         (-50..50)
                             .into_iter()
-                            .filter(|n| n % 5 == 0)
+                            .filter(|n| n % 5 == 0 && *n != 0)
                             .map(move |depth| {
                                 (
                                     Transform {
-                                        scale: math::DVec3::ONE,
-                                        translation: initial_translation
+                                        translation: INITIAL_TRANSLATION
                                             + [row as f64, column as f64, depth as f64].into(),
                                         ..Default::default()
                                     },
+                                    GlobalTransform::default(),
                                     Model {
                                         visible: true,
                                         mesh_ref: mesh_ref.clone(),
                                     },
+                                    parent.clone(),
                                 )
                             })
                     })
@@ -137,20 +187,32 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
         },
     )); */
     let camera = commands
-        .spawn_bundle(CameraBundle {
-            transform: Transform {
-                translation: initial_translation + (math::DVec3::Z * 5.),
+        .spawn_bundle(CameraBundle::new(
+            Transform {
+                translation: INITIAL_TRANSLATION + (math::DVec3::Z * 5.),
                 ..Default::default()
             },
-            projection: CameraProjection::Perspective {
+            CameraProjection::Perspective {
                 far: 1000000.,
                 near: 0.,
                 aspect_ratio: 1.,
                 vertical_fov_radians: 40. * (1.0 / math::DEGREE_TO_RADIAN_RATIO),
             },
-        })
+        ))
         .id();
     commands.insert_resource(ActiveCamera(camera));
+}
+
+fn add_gltf_to_draw(mut commands: Commands, mut gltf_loader: LoadGltf) {
+    let scenes = gltf_loader
+        .load_gltf("models/ball_fighter.gltf", &mut commands)
+        .unwrap();
+    // let initial_translation: math::DVec3 = [1000000., 1000000., 1000000.].into();
+
+    commands.entity(scenes[0]).insert(Transform {
+        translation: INITIAL_TRANSLATION,
+        ..Default::default()
+    });
 }
 
 /* fn rotate_camera_system(
@@ -243,7 +305,7 @@ fn move_camera_system(
     // deps::tracing::info!("resulting xform: {:?}", camera_xform);
 }
 
-fn rotate_triangles_system(
+fn rotate_diamonds_system(
     triangle_xforms: Query<&mut Transform, With<Model>>,
     delta_t: Res<FrameTime>,
 ) {
@@ -254,22 +316,47 @@ fn rotate_triangles_system(
     });
 }
 
+/* fn check_visual_entts(mut visual_entts: Query<(&mut Model, &GlobalTransform)>) {
+    let map = visual_entts
+        .iter_mut()
+        // filter out the hidden items
+        .filter(|(m, ..)| m.visible)
+        // map the entts into buckets based upon the models they reference
+        .fold(HashMap::new(), |mut map, (mesh, xform)| {
+            map.entry(mesh.mesh_ref.mesh_id.clone())
+                .or_insert(vec![])
+                .push((mesh, xform));
+            map
+        });
+    for (mesh, members) in map {
+        deps::tracing::info!("mesh {:?} has {} members", mesh, members.len());
+    }
+}
+ */
 pub type RwArc<T> = Arc<RwLock<T>>;
 
 #[derive(StageLabel, Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum CoreStage {
+    /// Don't add any stages before first
+    First,
     PreUpdate,
     Update,
     FixedUpdate,
     PostUpdate,
+    /// Don't add any stages after last
+    Last,
     Startup,
     Exit,
 }
 
 #[derive(StageLabel, Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum StartupStage {
-    PreStartup,
-    Startup,
+    /// Stage when to add stuff that system setup depends on
+    SetupScaffolding,
+    /// Stage to add stuff that systems depend on
+    SetupSystems,
+    /// Stage when to add entities and components
+    SpawnEntities,
     PostStartup,
 }
 
@@ -278,6 +365,12 @@ pub trait Plugin {
     fn name(&self) -> String {
         std::any::type_name::<Self>().into()
     }
+}
+
+pub struct Time {
+    since_startup: Duration,
+    delta_t: Duration,
+    frame_number: u64,
 }
 
 struct FrameTime(f64);
@@ -307,18 +400,24 @@ impl AppBevy {
                     CoreStage::Startup,
                     Schedule::default()
                         .with_run_criteria(RunOnce::default())
-                        .with_stage(StartupStage::Startup, SystemStage::parallel())
+                        .with_stage(StartupStage::SpawnEntities, SystemStage::parallel())
                         .with_stage_before(
-                            StartupStage::Startup,
-                            StartupStage::PreStartup,
+                            StartupStage::SpawnEntities,
+                            StartupStage::SetupSystems,
+                            SystemStage::parallel(),
+                        )
+                        .with_stage_before(
+                            StartupStage::SetupSystems,
+                            StartupStage::SetupScaffolding,
                             SystemStage::parallel(),
                         )
                         .with_stage_after(
-                            StartupStage::Startup,
+                            StartupStage::SpawnEntities,
                             StartupStage::PostStartup,
                             SystemStage::parallel(),
                         ),
                 )
+                .with_stage(CoreStage::First, SystemStage::parallel())
                 .with_stage(CoreStage::Update, SystemStage::parallel())
                 .with_stage_before(
                     CoreStage::Update,
@@ -329,7 +428,8 @@ impl AppBevy {
                     CoreStage::Update,
                     CoreStage::PostUpdate,
                     SystemStage::parallel(),
-                ),
+                )
+                .with_stage(CoreStage::Last, SystemStage::parallel()),
             event_loop: Some(event_loop),
             last_render_time: Instant::now(),
         }
@@ -363,26 +463,14 @@ impl AppBevy {
         self
     }
 
-    pub fn with_early_startup_system(mut self, system: impl Into<SystemDescriptor>) -> Self {
+    pub fn with_startup_system(
+        mut self,
+        stage: StartupStage,
+        system: impl Into<SystemDescriptor>,
+    ) -> Self {
         self.schedule
             .stage(CoreStage::Startup, |schedule: &mut Schedule| {
-                schedule.add_system_to_stage(StartupStage::PreStartup, system)
-            });
-        self
-    }
-
-    pub fn with_startup_system(mut self, system: impl Into<SystemDescriptor>) -> Self {
-        self.schedule
-            .stage(CoreStage::Startup, |schedule: &mut Schedule| {
-                schedule.add_system_to_stage(StartupStage::Startup, system)
-            });
-        self
-    }
-
-    pub fn with_late_startup_system(mut self, system: impl Into<SystemDescriptor>) -> Self {
-        self.schedule
-            .stage(CoreStage::Startup, |schedule: &mut Schedule| {
-                schedule.add_system_to_stage(StartupStage::PostStartup, system)
+                schedule.add_system_to_stage(stage, system)
             });
         self
     }
@@ -412,26 +500,24 @@ impl AppBevy {
         self
     }
 
-    pub fn add_early_startup_system(&mut self, system: impl Into<SystemDescriptor>) -> &mut Self {
+    pub fn add_late_update_system(&mut self, system: impl Into<SystemDescriptor>) -> &mut Self {
+        /*    self.schedule
+        .stage(CoreStage::Startup, |schedule: &mut Schedule| {
+            schedule.add_system_to_stage(StartupStage::Startup, system)
+        }); */
         self.schedule
-            .stage(CoreStage::Startup, |schedule: &mut Schedule| {
-                schedule.add_system_to_stage(StartupStage::PreStartup, system)
-            });
+            .add_system_to_stage(CoreStage::PostUpdate, system);
         self
     }
 
-    pub fn add_startup_system(&mut self, system: impl Into<SystemDescriptor>) -> &mut Self {
+    pub fn add_startup_system(
+        &mut self,
+        stage: StartupStage,
+        system: impl Into<SystemDescriptor>,
+    ) -> &mut Self {
         self.schedule
             .stage(CoreStage::Startup, |schedule: &mut Schedule| {
-                schedule.add_system_to_stage(StartupStage::Startup, system)
-            });
-        self
-    }
-
-    pub fn add_late_startup_system(&mut self, system: impl Into<SystemDescriptor>) -> &mut Self {
-        self.schedule
-            .stage(CoreStage::Startup, |schedule: &mut Schedule| {
-                schedule.add_system_to_stage(StartupStage::PostStartup, system)
+                schedule.add_system_to_stage(stage, system)
             });
         self
     }
@@ -444,6 +530,16 @@ impl AppBevy {
     fn update(&mut self) {
         let now = std::time::Instant::now();
         let delta_t = now - self.last_render_time;
+        {
+            let mut time = self.world.get_resource_or_insert_with(|| Time {
+                delta_t: Duration::default(),
+                since_startup: Duration::default(),
+                frame_number: 0,
+            });
+            time.since_startup += delta_t;
+            time.delta_t = delta_t;
+            time.frame_number = 1;
+        }
         self.last_render_time = now;
 
         let delta_t = delta_t.as_secs_f64();
@@ -461,6 +557,7 @@ impl AppBevy {
         let winint_event_loop = self.event_loop.take().unwrap();
         self.last_render_time = std::time::Instant::now();
         let mut exit_this_frame = false;
+        let mut key_events = HashMap::new();
         winint_event_loop.run(move |event, _, control_flow| {
             deps::tracing::trace!("winit event: {:?}", event);
             {
@@ -484,10 +581,16 @@ impl AppBevy {
                                 .get_event_store::<AppExitEvent>()
                                 .unwrap()
                                 .send(AppExitEvent),
-                            WindowEvent::KeyboardInput { input, .. } => self
-                                .get_event_store::<KeyboardInputEvent>()
-                                .unwrap()
-                                .send(input),
+                            WindowEvent::KeyboardInput { input, .. } => {
+                                let key_kode = input.virtual_keycode.unwrap();
+                                if let ElementState::Released = input.state {
+                                    key_events.insert(key_kode, input);
+                                } else {
+                                    if !key_events.contains_key(&key_kode) {
+                                        key_events.insert(key_kode, input);
+                                    }
+                                }
+                            }
                             WindowEvent::Resized(size) => self
                                 .get_event_store::<SurfaceResizeEvent>()
                                 .unwrap()
@@ -498,7 +601,10 @@ impl AppBevy {
                 }
                 Event::MainEventsCleared => {
                     self.update();
-
+                    let mut store = self.get_event_store::<KeyboardInputEvent>().unwrap();
+                    for (_, event) in key_events.drain() {
+                        store.send(event);
+                    }
                     // do this after update to give systems a chance to clean up while the AppExit event is in tow
                     if exit_this_frame {
                         *control_flow = event_loop::ControlFlow::Exit;
