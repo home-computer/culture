@@ -21,7 +21,7 @@ pub trait Vertex {
 #[derive(Copy, Clone, Debug, bytemuck::Zeroable, bytemuck::Pod, Default)]
 pub struct ModelVertex {
     pub position: math::Vec3,
-    // pub normal: math::Vec3,
+    pub normal: math::Vec3,
     // pub tangent: math::Vec3,
     // pub tex_coords: math::Vec2,
     /*
@@ -47,7 +47,7 @@ impl Vertex for ModelVertex {
                 wgpu::VertexAttribute {
                     format: wgpu::VertexFormat::Float32x3,
                     shader_location: 1,
-                    offset: 1 * std::mem::size_of::<math::Vec3>() as u64,
+                    offset: std::mem::size_of::<math::Vec3>() as u64,
                 },
                 /* wgpu::VertexAttribute {
                     format: wgpu::VertexFormat::Float32x3,

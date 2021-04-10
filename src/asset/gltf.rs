@@ -166,11 +166,10 @@ impl LoadGltf<'_> {
         let size_hint = pos_iter.size_hint();
         debug_assert_eq!(size_hint.0, size_hint.1.unwrap());
         debug_assert_eq!(size_hint, normal_iter.size_hint());
-        for (ii, pos) in pos_iter.enumerate() {
-            // let normal = normal_iter.nth(ii).unwrap();
+        for (pos, normal) in pos_iter.zip(normal_iter) {
             vertcies.push(ModelVertex {
                 position: pos.into(),
-                // normal: normal.into(),
+                normal: normal.into(),
             });
         }
         /* match tex_coord_iter {

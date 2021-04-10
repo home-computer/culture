@@ -4,9 +4,11 @@
 
 - [x] Dynamically link dependencies
 - [x] Cameras
-- [ ] Vertex Indexing
+- [x] Vertex Indexing
 - [x] Transforms
 - [x] Instancing
+- [ ] depth buffer
+- [ ] dear imgui/egui integration
 - [ ] Normal maps
 - [ ] ecs `:(`
   - [ ] archetypes
@@ -22,6 +24,7 @@
 
 ### Features
 
+- [ ] Gooch shading
 - [ ] Blinn-Phong shading
 - [ ] Toon shading
 - [ ] PBR shading

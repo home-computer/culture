@@ -73,7 +73,7 @@ macro_rules! impl_transform {
             }
         }
 
-        // #[allow(clippy::from_over_into)]
+        #[allow(clippy::from_over_into)]
         impl Into<DMat4> for $type_name {
             #[inline]
             fn into(self) -> DMat4 {
@@ -119,9 +119,9 @@ impl From<Transform> for GlobalTransform {
         }: Transform,
     ) -> Self {
         GlobalTransform {
+            translation,
             rotation,
             scale,
-            translation,
         }
     }
 }
@@ -135,9 +135,9 @@ impl From<GlobalTransform> for Transform {
         }: GlobalTransform,
     ) -> Self {
         Transform {
+            translation,
             rotation,
             scale,
-            translation,
         }
     }
 }
@@ -234,6 +234,7 @@ impl Plugin for TransformPlugin {
 impl TransformPlugin {
     // since we don't allow adding Children components manually
     // we don't need to handle the case of where they're removed
+    #[allow(clippy::type_complexity)]
     fn sync_children_parent_components(
         mut commands: Commands,
         de_parented: RemovedComponents<Parent>,

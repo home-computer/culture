@@ -24,6 +24,7 @@ use self::camera::{ActiveCamera, CameraProjection};
 
 pub mod camera;
 pub mod instances;
+pub mod light;
 pub mod model;
 pub mod render_pass;
 

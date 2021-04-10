@@ -18,7 +18,7 @@ use deps::{
     parking_lot::RwLock,
     smartstring::alias::String,
     tracing::subscriber::set_global_default as set_global_default_tracing_subscriber,
-    tracing_subscriber::FmtSubscriber,
+    tracing_subscriber::{fmt, EnvFilter},
     winit::{
         event::{self as winint_event},
         event_loop,
@@ -40,6 +40,7 @@ use asset::{
 use event::{EventReader, Events};
 use renderer::{
     camera::{ActiveCamera, CameraBundle, CameraProjection},
+    light::{Light, LightBundle},
     model::{AddMeshes, Model, ModelVertex},
     render_pass::MainRenderPassPlugin,
     RendererPlugin, SurfaceResizeEvent,
@@ -57,11 +58,15 @@ const INITIAL_TRANSLATION: math::DVec3 = math::const_dvec3!([0., 0., 0.]);
 // const INITIAL_TRANSLATION: math::DVec3 = math::const_dvec3!([1000000., 1000000., 1000000.]);
 
 fn main() -> anyhow::Result<()> {
-    // a builder for `FmtSubscriber`.
-    let subscriber = FmtSubscriber::builder()
-        // all spans/events with a level higher than TRACE (e.g, debug, info, warn, etc.)
-        // will be written to stdout.
-        .with_max_level(deps::tracing::Level::INFO)
+    let subscriber = fmt()
+        .pretty()
+        .compact()
+        .with_timer(deps::tracing_subscriber::fmt::time::uptime())
+        // setup the env filter
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+            // if not found in env, just set a default at INFO level
+            EnvFilter::from_default_env().add_directive(deps::tracing::Level::INFO.into())
+        }))
         // completes the builder.
         .finish();
 
@@ -107,27 +112,35 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
         &[
             ModelVertex {
                 position: [0., 1., 0.1].into(),
+                normal: math::Vec3::Z,
             },
             ModelVertex {
                 position: [-1., 0., 0.1].into(),
+                normal: math::Vec3::Z,
             },
             ModelVertex {
                 position: [0., -1., 0.1].into(),
+                normal: math::Vec3::Z,
             },
             ModelVertex {
                 position: [1., 0., 0.1].into(),
+                normal: math::Vec3::Z,
             },
             ModelVertex {
                 position: [0., 1., -0.1].into(),
+                normal: -math::Vec3::Z,
             },
             ModelVertex {
                 position: [-1., 0., -0.1].into(),
+                normal: -math::Vec3::Z,
             },
             ModelVertex {
                 position: [0., -1., -0.1].into(),
+                normal: -math::Vec3::Z,
             },
             ModelVertex {
                 position: [1., 0., -0.1].into(),
+                normal: -math::Vec3::Z,
             },
         ][..],
         // Some(Indices::U32(&[0, 1, 2, 2, 3, 0])),
@@ -146,13 +159,13 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
             .filter(|n| n % 5 == 0 && *n != 0)
             .flat_map(move |row| {
                 let mesh_ref = mesh_ref.clone();
-                let parent = parent.clone();
+                let parent = parent;
                 (-25..25)
                     .into_iter()
                     .filter(|n| n % 5 == 0 && *n != 0)
                     .flat_map(move |column| {
                         let mesh_ref = mesh_ref.clone();
-                        let parent = parent.clone();
+                        let parent = parent;
                         (-50..50)
                             .into_iter()
                             .filter(|n| n % 5 == 0 && *n != 0)
@@ -168,7 +181,7 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
                                         visible: true,
                                         mesh_ref: mesh_ref.clone(),
                                     },
-                                    parent.clone(),
+                                    parent,
                                 )
                             })
                     })
@@ -201,6 +214,16 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
         ))
         .id();
     commands.insert_resource(ActiveCamera(camera));
+
+    commands.spawn_bundle(LightBundle::new(
+        Light {
+            color: math::Vec3::ONE,
+        },
+        Transform {
+            translation: [50.0, 50., 50.].into(),
+            ..Default::default()
+        },
+    ));
 }
 
 fn add_gltf_to_draw(mut commands: Commands, mut gltf_loader: LoadGltf) {
@@ -582,13 +605,14 @@ impl AppBevy {
                                 .unwrap()
                                 .send(AppExitEvent),
                             WindowEvent::KeyboardInput { input, .. } => {
-                                let key_kode = input.virtual_keycode.unwrap();
-                                if let ElementState::Released = input.state {
-                                    key_events.insert(key_kode, input);
-                                } else {
-                                    if !key_events.contains_key(&key_kode) {
+                                if let Some(key_kode) = input.virtual_keycode {
+                                    if let ElementState::Released = input.state {
+                                        key_events.insert(key_kode, input);
+                                    } else if !key_events.contains_key(&key_kode) {
                                         key_events.insert(key_kode, input);
                                     }
+                                } else {
+                                    deps::tracing::warn!("some weird input shit {:#?}", input);
                                 }
                             }
                             WindowEvent::Resized(size) => self

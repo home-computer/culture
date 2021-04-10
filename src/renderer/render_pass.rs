@@ -16,6 +16,7 @@ use super::{
     camera::{self, ActiveCameraResources, CamUniform, CameraProjection},
     instances::InstanceRaw,
     instances::{self, InstancedMesh},
+    light::{self, ActiveLightResources, LightUniform},
     model::{ModelVertex, Vertex},
     ActiveRenderContext, RenderStage, SwapchainFormat,
 };
@@ -55,7 +56,7 @@ impl MainRenderPassPlugin {
                 usage: wgpu::BufferUsage::UNIFORM | wgpu::BufferUsage::COPY_DST,
             });
             let bind_group = gpu_device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: None,
+                label: Some("CamUniform bind group"),
                 layout: &bind_group_layout,
                 entries: &[wgpu::BindGroupEntry {
                     binding: 0,
@@ -63,6 +64,32 @@ impl MainRenderPassPlugin {
                 }],
             });
             ActiveCameraResources {
+                bind_group,
+                bind_group_layout,
+                uniform_buffer,
+            }
+        };
+
+        let active_light_resources = {
+            let bind_group_layout =
+                gpu_device.create_bind_group_layout(&LightUniform::BIND_GROUP_LAYOUT_DESC);
+            let uniform_buffer = gpu_device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("LightUniform buffer"),
+                contents: &bytemuck::bytes_of(&LightUniform {
+                    color: math::Vec3::ONE,
+                    position: math::vec3(100., 100., 100.),
+                }),
+                usage: wgpu::BufferUsage::UNIFORM | wgpu::BufferUsage::COPY_DST,
+            });
+            let bind_group = gpu_device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("LightUniform bind group"),
+                layout: &bind_group_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform_buffer.as_entire_binding(),
+                }],
+            });
+            ActiveLightResources {
                 bind_group,
                 bind_group_layout,
                 uniform_buffer,
@@ -84,17 +111,19 @@ impl MainRenderPassPlugin {
                     }),
                 )
             };
+            deps::tracing::info!("we're here");
 
             let shader = shaders_assets.get(&shader_handle).unwrap();
-            let camera_layout = &active_camera_resources.bind_group_layout;
-
             MainRenderPass {
                 main_pipeline: gpu_device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("Main Pipeline"),
                     layout: Some(&gpu_device.create_pipeline_layout(
                         &wgpu::PipelineLayoutDescriptor {
                             label: Some("Default Render Pipeline Layout"),
-                            bind_group_layouts: &[camera_layout],
+                            bind_group_layouts: &[
+                                &active_camera_resources.bind_group_layout,
+                                &active_light_resources.bind_group_layout,
+                            ],
                             push_constant_ranges: &[],
                         },
                     )),
@@ -122,6 +151,7 @@ impl MainRenderPassPlugin {
         };
         commands.insert_resource(main_pass);
         commands.insert_resource(active_camera_resources);
+        commands.insert_resource(active_light_resources);
     }
 
     #[allow(clippy::too_many_arguments, unused_parens)]
@@ -130,6 +160,7 @@ impl MainRenderPassPlugin {
         mut active_render_context: NonSendMut<ActiveRenderContext>,
         meshes: Res<AssetStorage<InstancedMesh>>,
         active_camera_resources: Res<ActiveCameraResources>,
+        active_light_resources: Res<ActiveLightResources>,
         // models: Query<(&Model)>,
     ) {
         let swapchain_frame = active_render_context.swapchain_frame.take().unwrap();
@@ -140,13 +171,13 @@ impl MainRenderPassPlugin {
                 .unwrap()
                 .begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("Main pass"),
-                    color_attachments: &[wgpu::RenderPassColorAttachmentDescriptor {
-                        attachment: &swapchain_frame.output.view,
-                        resolve_target: None,
+                    color_attachments: &[wgpu::RenderPassColorAttachment {
+                        view: &swapchain_frame.output.view,
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Clear(main_pass.clear_color),
                             store: true,
                         },
+                        resolve_target: None,
                     }],
                     depth_stencil_attachment: None,
                 });
@@ -155,6 +186,7 @@ impl MainRenderPassPlugin {
 
             render_pass.push_debug_group("binding uniforms");
             render_pass.set_bind_group(0, &active_camera_resources.bind_group, &[]);
+            render_pass.set_bind_group(1, &active_light_resources.bind_group, &[]);
             render_pass.pop_debug_group();
 
             render_pass.push_debug_group("drawing models");
@@ -226,6 +258,10 @@ impl Plugin for MainRenderPassPlugin {
                     .add_system_to_stage(
                         RenderStage::PreDraw,
                         camera::systems::update_cam_uniform_buffer.system(),
+                    )
+                    .add_system_to_stage(
+                        RenderStage::PreDraw,
+                        light::systems::update_light_uniform_buffer.system(),
                     )
                     .add_system_to_stage(
                         RenderStage::PreDraw,
