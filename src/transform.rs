@@ -125,6 +125,22 @@ impl From<Transform> for GlobalTransform {
         }
     }
 }
+impl From<&Transform> for GlobalTransform {
+    #[inline]
+    fn from(
+        Transform {
+            translation,
+            scale,
+            rotation,
+        }: &Transform,
+    ) -> Self {
+        GlobalTransform {
+            translation: *translation,
+            rotation: *rotation,
+            scale: *scale,
+        }
+    }
+}
 impl From<GlobalTransform> for Transform {
     #[inline]
     fn from(
@@ -138,6 +154,23 @@ impl From<GlobalTransform> for Transform {
             translation,
             rotation,
             scale,
+        }
+    }
+}
+
+impl From<&GlobalTransform> for Transform {
+    #[inline]
+    fn from(
+        GlobalTransform {
+            translation,
+            scale,
+            rotation,
+        }: &GlobalTransform,
+    ) -> Self {
+        Transform {
+            translation: *translation,
+            rotation: *rotation,
+            scale: *scale,
         }
     }
 }
@@ -214,6 +247,21 @@ impl IndexMut<usize> for Children {
         &mut self.entity_ids[index]
     }
 }
+/*
+#[derive(Bundle)]
+pub struct TransformBundle {
+    pub transform: Transform,
+    pub global_transform: GlobalTransform,
+}
+
+impl TransformBundle {
+    pub fn new(transform: Transform) -> TransformBundle {
+        TransformBundle {
+            global_transform: transform.clone().into(),
+            transform,
+        }
+    }
+} */
 
 pub struct TransformPlugin;
 

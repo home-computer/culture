@@ -49,3 +49,6 @@ Turns out, the cam's world xform inversed gives you it's view matrix. Doesn't fi
 
 Well, I'm giving up on this for now. And since, to avoid precision errors, I'm translating models respective to the camera before calculating their single precision model matrix, the bug is hidden. I'm convinced the bug is elsewhere (not in the view matrices) and I'm sure it'll rear its head again. Hopefully it'll give me enough context to squash it then.
 
+### Depth value is 1
+
+Hello there. I've been struggling with this one for four days now, or is it five? Anyways, the depth value i.e. Z in Normalized Device Coords is 1 (Z and W are equal after projection). And thus, nothing renders (it get s clipped)....HA HA!! While in the middle of writing this paragraph, I fuckin SOLVED ITT! Maan, rubber duck fuck yeahhh. So, apparently, you can't set your znear to 0 for perspective projection. FUckk.

@@ -65,6 +65,14 @@ impl Default for CameraProjection {
     }
 }
 
+#[rustfmt::skip]
+pub const OPENGL_TO_WGPU_MATRIX: math::DMat4 = math::const_dmat4!(
+    [1.0, 0.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, 0.5, 0.0],
+    [0.0, 0.0, 0.5, 1.0]
+);
+
 impl CameraProjection {
     #[inline]
     pub fn get_cam_uniform(&self, transform: &GlobalTransform) -> CamUniform {
@@ -114,7 +122,8 @@ impl CameraProjection {
     // Chap 4 - 4.7 Projections
     #[inline]
     pub fn view_matrix_2(transform: &GlobalTransform) -> math::DMat4 {
-        math::DMat4::from_quat(transform.rotation).inverse()
+        //math::DMat4::from_quat(transform.rotation).inverse()
+        math::DMat4::from_rotation_translation(transform.rotation, math::DVec3::Z).inverse()
         /*
         let look_dir = transform.rotation * math::DVec3::Z;
         // let look_dir = look_dir - transform.translation;
@@ -146,7 +155,7 @@ impl CameraProjection {
                 bottom,
                 top,
             } => {
-                math::DMat4::from_cols_array_2d(&[
+                /*  math::DMat4::from_cols_array_2d(&[
                     [2. / (right - left), 0., 0., 0.],
                     [0., 2. / (top - bottom), 0., 0.],
                     [0., 0., 1. / (near - far), 0.],
@@ -156,8 +165,8 @@ impl CameraProjection {
                         near / (near - far),
                         1.,
                     ],
-                ])
-                // math::DMat4::orthographic_rh(*left, *right, *bottom, *top, *near, *far)
+                ]) */
+                math::DMat4::orthographic_rh(*left, *right, *bottom, *top, *near, *far)
             }
             CameraProjection::Perspective {
                 near,
@@ -165,15 +174,18 @@ impl CameraProjection {
                 vertical_fov_radians,
                 aspect_ratio,
             } => {
-                let c = 1. / (0.5 * vertical_fov_radians).tan();
+                /* let c = 1. / (0.5 * vertical_fov_radians).tan();
                 let r = far / (near - far);
                 math::DMat4::from_cols_array_2d(&[
-                    [c / aspect_ratio, 0., 0., 0.],
-                    [0., c, 0., 0.],
-                    [0., 0., r, -1.],
-                    [0., 0., r * near, 0.],
-                ])
-                // math::DMat4::perspective_rh(*vertical_fov_radians, *aspect_ratio, *near, *far)
+                        [c / aspect_ratio, 0., 0., 0.],
+                        [0., c, 0., 0.],
+                        [0., 0., r, -1.],
+                        [0., 0., r * near, 0.],
+                    ]) */
+                /* OPENGL_TO_WGPU_MATRIX
+                 *
+                math::DMat4::perspective_rh_gl(*vertical_fov_radians, *aspect_ratio, *near, *far) */
+                math::DMat4::perspective_rh(*vertical_fov_radians, *aspect_ratio, *near, *far)
             }
         }
     }
@@ -306,5 +318,131 @@ fn feature() {
             }
         }
     }
+
+    for v in output {
+        let mut sum = 0.;
+        let mut count = 0.;
+        let mut max = 0.;
+        let mut min = 0.;
+        for v in v {
+            count += 1.;
+            let value = v.z;
+            sum += value;
+            if value > max {
+                max = value;
+            }
+            if value < min {
+                min = value;
+            }
+        }
+        println!("avg z value {}, max {}, min {}", sum / count, max, min);
+    }
     dbg!(equal_count);
+}
+
+#[test]
+fn perspectiv_projection_z_range() {
+    // triangle mesh in homogenous coords
+    let mesh: &[math::DVec4] = &[
+        [0., 1., 0., 1.].into(),
+        [-1., -1., 0., 1.].into(),
+        [1., -1., 0., 1.].into(),
+    ][..];
+
+    // scale, translation and rotation for instances of mesh
+    let xforms = (-50..50)
+        .into_iter()
+        .filter(|n| n % 5 == 0)
+        .flat_map(move |row| {
+            (-25..25)
+                .into_iter()
+                .filter(|n| n % 5 == 0)
+                .flat_map(move |column| {
+                    (-50..50)
+                        .into_iter()
+                        .filter(|n| n % 5 == 0)
+                        .map(move |depth| {
+                            (
+                                math::DVec3::ONE,                                 // scale
+                                [row as f64, column as f64, depth as f64].into(), // translation
+                                math::DQuat::IDENTITY,                            // rotation
+                            )
+                        })
+                })
+        })
+        .collect::<Vec<(math::DVec3, math::DVec3, math::DQuat)>>();
+    // model matrices for instances
+    let model_mats = xforms
+        .into_iter()
+        .map(|(scale, pos, rot)| math::DMat4::from_scale_rotation_translation(scale, rot, pos))
+        .collect::<Vec<_>>();
+
+    let far = 50.;
+    let near = 5.;
+    let aspect_ratio = 1.;
+    let vertical_fov_radians = 40. * (1.0 / math::DEGREE_TO_RADIAN_RATIO);
+
+    let proj_mat = math::DMat4::perspective_rh(vertical_fov_radians, aspect_ratio, near, far);
+
+    let cam_location: math::DVec3 = [0., 0., 1.].into();
+    // let cam_roatation: math::DQuat = math::DQuat::from_rotation_y(std::f64::consts::PI);
+    let cam_rotation: math::DQuat = math::DQuat::IDENTITY;
+    let view_matrix = math::DMat4::from_rotation_translation(cam_rotation, cam_location).inverse();
+
+    const OPENGL_TO_WGPU_MATRIX: math::DMat4 = math::const_dmat4!(
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 0.5, 0.0],
+        [0.0, 0.0, 0.5, 1.0]
+    );
+    // no need to use opengl_to_wgpu as perspective rh maps from [0, 1]
+    let v_proj_matrix = /*OPENGL_TO_WGPU_MATRIX * */proj_mat * view_matrix;
+
+    let output = model_mats
+        .iter()
+        .flat_map(|model_matrix| {
+            mesh.iter()
+                .cloned()
+                .map(move |v| v_proj_matrix.mul_vec4(model_matrix.mul_vec4(v)))
+        })
+        // perspective divide
+        // .map(|v| (v / v.w))
+        .collect::<Vec<_>>();
+
+    let mut sum = 0.;
+    let mut count = 0;
+    let mut max = 0.;
+    let mut min = 0.;
+    let mut nan_count = 0;
+    let mut eq_count = 0;
+    for v in &output {
+        //        dbg!(v);
+        let value = v.z;
+        if v.z - v.w < f64::EPSILON {
+            eq_count += 1;
+        }
+        if value.is_nan() {
+            nan_count += 1;
+            continue;
+        }
+
+        count += 1;
+        sum += value;
+        if value > max {
+            max = value;
+        }
+        if value < min {
+            min = value;
+        }
+    }
+    println!(
+        "avg z value: {}, max: {}, min: {}, sum: {} , nan count: {}, eq count: {}, total count: {}",
+        sum / (count as f64),
+        max,
+        min,
+        sum,
+        nan_count,
+        eq_count,
+        output.len()
+    );
 }

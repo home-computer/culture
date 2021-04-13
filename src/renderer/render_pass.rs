@@ -18,6 +18,7 @@ use super::{
     instances::{self, InstancedMesh},
     light::{self, ActiveLightResources, LightUniform},
     model::{ModelVertex, Vertex},
+    texture::DepthBufferResources,
     ActiveRenderContext, RenderStage, SwapchainFormat,
 };
 
@@ -38,6 +39,7 @@ impl MainRenderPassPlugin {
     pub fn setup_render_pass(
         mut commands: Commands,
         swap_chain_format: Res<SwapchainFormat>,
+        swap_chain_desc: Res<wgpu::SwapChainDescriptor>,
         gpu_device: Res<wgpu::Device>,
         asset_master: Res<AssetMaster>,
         mut shaders_assets: ResMut<AssetStorage<wgpu::ShaderModule>>,
@@ -96,6 +98,56 @@ impl MainRenderPassPlugin {
             }
         };
 
+        let depth_buffer = {
+            let texture = DepthBufferResources::create_texture(&gpu_device, &swap_chain_desc);
+
+            let bind_group_layout =
+                gpu_device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStage::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                multisampled: false,
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStage::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler {
+                                comparison: true,
+                                filtering: true,
+                            },
+                            count: None,
+                        },
+                    ],
+                    label: Some("depth_texture_bind_group_layout"),
+                });
+
+            let bind_group = gpu_device.create_bind_group(&wgpu::BindGroupDescriptor {
+                layout: &bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&texture.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&texture.sampler),
+                    },
+                ],
+                label: Some("depth_bind_group"),
+            });
+            DepthBufferResources {
+                bind_group_layout,
+                bind_group,
+                texture,
+            }
+        };
+
         let main_pass = {
             let shader_handle = {
                 let shader_path = PathBuf::from("shaders/shader.wgsl");
@@ -143,7 +195,13 @@ impl MainRenderPassPlugin {
                         // strip_index_format: Some(wgpu::IndexFormat::Uint16),
                         ..Default::default()
                     },
-                    depth_stencil: None,
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: DepthBufferResources::DEPTH_FORMAT,
+                        depth_write_enabled: true,
+                        depth_compare: wgpu::CompareFunction::Less,
+                        stencil: wgpu::StencilState::default(),
+                        bias: wgpu::DepthBiasState::default(),
+                    }),
                     multisample: wgpu::MultisampleState::default(),
                 }),
                 clear_color: wgpu::Color::BLACK,
@@ -152,6 +210,7 @@ impl MainRenderPassPlugin {
         commands.insert_resource(main_pass);
         commands.insert_resource(active_camera_resources);
         commands.insert_resource(active_light_resources);
+        commands.insert_resource(depth_buffer);
     }
 
     #[allow(clippy::too_many_arguments, unused_parens)]
@@ -161,6 +220,7 @@ impl MainRenderPassPlugin {
         meshes: Res<AssetStorage<InstancedMesh>>,
         active_camera_resources: Res<ActiveCameraResources>,
         active_light_resources: Res<ActiveLightResources>,
+        depth_buffer_resources: Res<DepthBufferResources>,
         // models: Query<(&Model)>,
     ) {
         let swapchain_frame = active_render_context.swapchain_frame.take().unwrap();
@@ -179,7 +239,14 @@ impl MainRenderPassPlugin {
                         },
                         resolve_target: None,
                     }],
-                    depth_stencil_attachment: None,
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &depth_buffer_resources.texture.view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(100000.0),
+                            store: true,
+                        }),
+                        stencil_ops: None,
+                    }),
                 });
             render_pass.push_debug_group("rendering");
             render_pass.set_pipeline(&main_pass.main_pipeline);

@@ -20,13 +20,17 @@ use crate::{
 
 use crate::CoreStage;
 
-use self::camera::{ActiveCamera, CameraProjection};
+use self::{
+    camera::{ActiveCamera, CameraProjection},
+    texture::DepthBufferResources,
+};
 
 pub mod camera;
 pub mod instances;
 pub mod light;
 pub mod model;
 pub mod render_pass;
+pub mod texture;
 
 #[derive(Default)]
 pub struct ActiveRenderContext {
@@ -228,9 +232,10 @@ fn resize_event_handler(
     mut surface_size_res: ResMut<DrawingSurfaceSize>,
     mut cameras: Query<&mut CameraProjection>,
     active_camera: Option<Res<ActiveCamera>>,
+    mut depth_buffer_resources: ResMut<DepthBufferResources>,
 ) {
-    let surface_size = resize_events.iter().last();
-    if let Some(SurfaceResizeEvent(surface_size)) = surface_size {
+    if let Some(SurfaceResizeEvent(surface_size)) = resize_events.iter().last() {
+        // if let Some(SurfaceResizeEvent(surface_size)) = surface_size {
         let mut projection = cameras
             .get_mut(active_camera.expect("no active camera found").0)
             .unwrap();
@@ -245,5 +250,8 @@ fn resize_event_handler(
         swap_chain_desc.height = surface_size.y;
         commands.insert_resource(gpu_device.create_swap_chain(&drawing_surface, &swap_chain_desc));
         surface_size_res.0 = *surface_size;
+
+        depth_buffer_resources.texture =
+            DepthBufferResources::create_texture(&gpu_device, &swap_chain_desc);
     }
 }

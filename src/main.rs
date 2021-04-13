@@ -96,14 +96,17 @@ fn main() -> anyhow::Result<()> {
         .run();
 }
 
+pub struct RotationMark;
+
 fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
     let parent: Parent = commands
         .spawn_bundle((
+            GlobalTransform::default(),
             Transform {
-                translation: INITIAL_TRANSLATION + [50., 50., -100.].into(),
+                // translation: INITIAL_TRANSLATION + [50., 50., -100.].into(),
+                translation: INITIAL_TRANSLATION + [0., 0., -150.].into(),
                 ..Default::default()
             },
-            GlobalTransform::default(),
         ))
         .id()
         .into();
@@ -181,6 +184,7 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
                                         visible: true,
                                         mesh_ref: mesh_ref.clone(),
                                     },
+                                    RotationMark,
                                     parent,
                                 )
                             })
@@ -202,12 +206,12 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
     let camera = commands
         .spawn_bundle(CameraBundle::new(
             Transform {
-                translation: INITIAL_TRANSLATION + (math::DVec3::Z * 5.),
+                translation: INITIAL_TRANSLATION,
                 ..Default::default()
             },
             CameraProjection::Perspective {
-                far: 1000000.,
-                near: 0.,
+                far: 1000.,
+                near: 0.1,
                 aspect_ratio: 1.,
                 vertical_fov_radians: 40. * (1.0 / math::DEGREE_TO_RADIAN_RATIO),
             },
@@ -232,10 +236,15 @@ fn add_gltf_to_draw(mut commands: Commands, mut gltf_loader: LoadGltf) {
         .unwrap();
     // let initial_translation: math::DVec3 = [1000000., 1000000., 1000000.].into();
 
-    commands.entity(scenes[0]).insert(Transform {
-        translation: INITIAL_TRANSLATION,
-        ..Default::default()
-    });
+    commands.entity(scenes[0]).insert_bundle((
+        GlobalTransform::default(),
+        Transform {
+            translation: INITIAL_TRANSLATION + [0., 0., -20.].into(),
+            rotation: math::DQuat::from_rotation_y(std::f64::consts::PI * 0.5),
+            ..Default::default()
+        },
+        RotationMark,
+    ));
 }
 
 /* fn rotate_camera_system(
@@ -329,7 +338,7 @@ fn move_camera_system(
 }
 
 fn rotate_diamonds_system(
-    triangle_xforms: Query<&mut Transform, With<Model>>,
+    triangle_xforms: Query<&mut Transform, With<RotationMark>>,
     delta_t: Res<FrameTime>,
 ) {
     let rotator =

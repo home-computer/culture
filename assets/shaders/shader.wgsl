@@ -56,6 +56,7 @@ fn vs_main(
     out.normal = normalize(normal_xform * normal);
     out.world_pos = model_matrix * vec4<f32>(position, 1.0);
     out.proj_pos =  cam_uniform.view_projection * out.world_pos;
+    // out.proj_pos = vec4<f32>(out.proj_pos.xy, 0.0, out.proj_pos.w);
     return out;
     // return position;
 }
@@ -89,4 +90,5 @@ fn fs_main(in: VertexOutput) -> [[location(0)]] vec4<f32> {
     // interpolate between highlight and clor using s
     return vec4<f32>((s * highlight) +  (1.0 - s) * ((t * warm) + ((1.0 - t)* cool )), 1.0);
     // return vec4<f32>(1.0, 1.0, 1.0, 1.0);
+    // return vec4<f32>(in.proj_pos.z, in.proj_pos.z, in.proj_pos.z, 1.0);
 }

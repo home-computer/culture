@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use crate::{
     asset::{AssetHandle, AssetId, AssetStorage},
-    math::{DMat4, Mat4},
+    math::{self,DMat4, Mat4},
     transform::GlobalTransform,
 };
 
@@ -195,6 +195,7 @@ pub mod systems {
         // .inspect(|it| {})
         deps::tracing::trace!("{} meshes to be drawn", mesh_buckets.len());
         let mut dirty_buckets = 0;
+        let camera_position = camera_xform.translation + math::DVec3::Z;
         mesh_buckets
             .into_iter()
             /* .inspect(|(id, ((members, _)))| {
@@ -235,7 +236,7 @@ pub mod systems {
                             transform: DMat4::from_scale_rotation_translation(
                                 xform.scale,
                                 xform.rotation,
-                                xform.translation - camera_xform.translation,
+                                xform.translation - camera_position,
                             )
                             .as_f32(),
                         }
