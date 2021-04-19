@@ -7,13 +7,14 @@ use deps::{
         prelude::{IntoSystem, *},
         schedule::{ShouldRun, StageLabel},
     },
-    futures::executor::block_on,
+    futures_lite::future::block_on,
     tracing::{error, trace_span},
     wgpu,
     winit::window::Window,
 };
 
 use crate::{
+    asset::AssetStorage,
     event::{EventReader, EventWriter},
     math, AppBevy, Plugin,
 };
@@ -26,6 +27,7 @@ use self::{
 };
 
 pub mod camera;
+pub mod egui;
 pub mod instances;
 pub mod light;
 pub mod model;
@@ -86,8 +88,13 @@ impl Plugin for RendererPlugin {
                 )
             });
         app.world.insert_non_send(ActiveRenderContext::default());
-
-        app.add_event::<SurfaceResizeEvent>()
+        app.add_resource(AssetStorage::<wgpu::ShaderModule>::new())
+            .add_resource(AssetStorage::<wgpu::BindGroupLayout>::new())
+            .add_resource(AssetStorage::<wgpu::RenderPipeline>::new())
+            .add_resource(AssetStorage::<wgpu::RenderPipeline>::new())
+            .add_resource(AssetStorage::<wgpu::BindGroup>::new())
+            .add_resource(AssetStorage::<wgpu::Buffer>::new())
+            .add_event::<SurfaceResizeEvent>()
             .add_system(resize_event_handler.system());
     }
 }
@@ -133,7 +140,8 @@ impl RendererPlugin {
 
             let swap_chain_desc = wgpu::SwapChainDescriptor {
                 usage: wgpu::TextureUsage::RENDER_ATTACHMENT,
-                format: swapchain_format,
+                //format: swapchain_format,
+                format: wgpu::TextureFormat::Bgra8UnormSrgb,
                 width: surface_size.x,
                 height: surface_size.y,
                 present_mode: wgpu::PresentMode::Fifo,
@@ -147,7 +155,6 @@ impl RendererPlugin {
             commands.insert_resource(wgpu_adapter);
             commands.insert_resource(gpu_device);
             commands.insert_resource(cmd_queue);
-            commands.insert_resource(DrawingSurfaceSize(surface_size));
             commands.insert_resource(SwapchainFormat(swapchain_format))
         });
     }
@@ -176,7 +183,7 @@ impl RendererPlugin {
             }
             Err(wgpu::SwapChainError::Lost) => {
                 deps::tracing::trace!("swap chain lost, emitting resize event");
-                resize_events.send(SurfaceResizeEvent(surface_size.0));
+                resize_events.send(SurfaceResizeEvent(surface_size.size));
                 ShouldRun::No
             }
             // The system is out of memory, we should probably quit
@@ -204,12 +211,15 @@ impl RendererPlugin {
     }
 }
 
-pub struct DrawingSurfaceSize(pub math::UVec2);
-impl Deref for DrawingSurfaceSize {
-    type Target = math::UVec2;
+pub struct DrawingSurfaceSize {
+    pub size: math::UVec2,
+    /// HiDPI scale factor.
+    pub scale_factor: f64,
+}
 
-    fn deref(&self) -> &Self::Target {
-        &self.0
+impl DrawingSurfaceSize {
+    pub fn logical_size(&self) -> math::UVec2 {
+        (self.size.as_f64() / self.scale_factor).as_u32()
     }
 }
 
@@ -230,12 +240,20 @@ fn resize_event_handler(
     gpu_device: Res<wgpu::Device>,
     drawing_surface: Res<wgpu::Surface>,
     mut surface_size_res: ResMut<DrawingSurfaceSize>,
+    // main render pass stuff
     mut cameras: Query<&mut CameraProjection>,
     active_camera: Option<Res<ActiveCamera>>,
     mut depth_buffer_resources: ResMut<DepthBufferResources>,
 ) {
     if let Some(SurfaceResizeEvent(surface_size)) = resize_events.iter().last() {
-        // if let Some(SurfaceResizeEvent(surface_size)) = surface_size {
+        //  if let Some(SurfaceResizeEvent(surface_size)) = surface_size {
+
+        swap_chain_desc.width = surface_size.x;
+        swap_chain_desc.height = surface_size.y;
+        commands.insert_resource(gpu_device.create_swap_chain(&drawing_surface, &swap_chain_desc));
+        surface_size_res.size = *surface_size;
+
+        // - - - main render pass stuff
         let mut projection = cameras
             .get_mut(active_camera.expect("no active camera found").0)
             .unwrap();
@@ -245,11 +263,6 @@ fn resize_event_handler(
                 *aspect_ratio = surface_size.x as f64 / surface_size.y as f64;
             }
         }
-
-        swap_chain_desc.width = surface_size.x;
-        swap_chain_desc.height = surface_size.y;
-        commands.insert_resource(gpu_device.create_swap_chain(&drawing_surface, &swap_chain_desc));
-        surface_size_res.0 = *surface_size;
 
         depth_buffer_resources.texture =
             DepthBufferResources::create_texture(&gpu_device, &swap_chain_desc);

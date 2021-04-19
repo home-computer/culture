@@ -44,7 +44,7 @@ impl From<&'static path::Path> for AssetId {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, PartialEq, Eq, Hash)]
 pub struct AssetHandle<T: Asset> {
     pub id: AssetId,
     phantom: PhantomData<T>,
@@ -54,6 +54,14 @@ impl<T: Asset> AssetHandle<T> {
     pub fn new(id: AssetId) -> Self {
         Self {
             id,
+            phantom: PhantomData,
+        }
+    }
+}
+impl<T> Clone for AssetHandle<T> {
+    fn clone(&self) -> Self {
+        Self {
+            id: self.id.clone(),
             phantom: PhantomData,
         }
     }
@@ -83,6 +91,12 @@ impl<T: Asset> AssetStorage<T> {
         let id = AssetId::Num(self.last_asset_id);
         self.set_by_id(id.clone(), asset);
         AssetHandle::new(id)
+    }
+
+    pub fn add_and_get_mut(&mut self, asset: T) -> (AssetHandle<T>, &mut T) {
+        let handle = self.add(asset);
+        let asset = self.get_mut(&handle).unwrap();
+        (handle.clone(), asset)
     }
 
     pub fn set(&mut self, handle: AssetHandle<T>, asset: T) {

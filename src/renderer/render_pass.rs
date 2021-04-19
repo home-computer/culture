@@ -7,13 +7,11 @@ use std::{borrow::Cow, path::PathBuf};
 
 use crate::{
     asset::{AssetId, AssetMaster, AssetStorage, PlaintextFile},
-    math,
-    transform::GlobalTransform,
-    AppBevy, Plugin,
+    math, AppBevy, Plugin,
 };
 
 use super::{
-    camera::{self, ActiveCameraResources, CamUniform, CameraProjection},
+    camera::{self, ActiveCameraResources, CamUniform},
     instances::InstanceRaw,
     instances::{self, InstancedMesh},
     light::{self, ActiveLightResources, LightUniform},
@@ -25,6 +23,7 @@ use super::{
 #[derive(Debug, Hash, PartialEq, Eq, Clone, SystemLabel)]
 pub enum RendererPassSystemLabels {
     SetupRenderPass,
+    Draw,
 }
 
 pub struct MainRenderPass {
@@ -49,12 +48,7 @@ impl MainRenderPassPlugin {
                 gpu_device.create_bind_group_layout(&CamUniform::BIND_GROUP_LAYOUT_DESC);
             let uniform_buffer = gpu_device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("CamUniform buffer"),
-                contents: &bytemuck::bytes_of(&CameraProjection::default().get_cam_uniform(
-                    &GlobalTransform {
-                        translation: -math::DVec3::Z,
-                        ..Default::default()
-                    },
-                )),
+                contents: &bytemuck::bytes_of(&CamUniform::default()),
                 usage: wgpu::BufferUsage::UNIFORM | wgpu::BufferUsage::COPY_DST,
             });
             let bind_group = gpu_device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -157,7 +151,7 @@ impl MainRenderPassPlugin {
                 shaders_assets.set_by_id(
                     AssetId::Path(Cow::Owned(shader_path)),
                     gpu_device.create_shader_module(&wgpu::ShaderModuleDescriptor {
-                        label: None,
+                        label: Some("main_shader"),
                         source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(&shader_source.content[..])),
                         flags: wgpu::ShaderFlags::all(),
                     }),
@@ -204,7 +198,12 @@ impl MainRenderPassPlugin {
                     }),
                     multisample: wgpu::MultisampleState::default(),
                 }),
-                clear_color: wgpu::Color::BLACK,
+                clear_color: wgpu::Color {
+                    a: 1.,
+                    r: 0.35,
+                    g: 0.45,
+                    b: 0.5,
+                },
             }
         };
         commands.insert_resource(main_pass);
@@ -242,7 +241,7 @@ impl MainRenderPassPlugin {
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &depth_buffer_resources.texture.view,
                         depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(100000.0),
+                            load: wgpu::LoadOp::Clear(1.0),
                             store: true,
                         }),
                         stencil_ops: None,
@@ -334,15 +333,12 @@ impl Plugin for MainRenderPassPlugin {
                         RenderStage::PreDraw,
                         instances::systems::update_instance_buffers_2.system(),
                     )
-                    .add_system_to_stage(RenderStage::Draw, Self::draw.system())
+                    .add_system_to_stage(
+                        RenderStage::Draw,
+                        Self::draw.system().label(RendererPassSystemLabels::Draw),
+                    )
             });
 
-        app.add_resource(AssetStorage::<wgpu::ShaderModule>::new())
-            .add_resource(AssetStorage::<wgpu::BindGroupLayout>::new())
-            .add_resource(AssetStorage::<wgpu::RenderPipeline>::new())
-            .add_resource(AssetStorage::<InstancedMesh>::new())
-            .add_resource(AssetStorage::<wgpu::RenderPipeline>::new())
-            .add_resource(AssetStorage::<wgpu::BindGroup>::new())
-            .add_resource(AssetStorage::<wgpu::Buffer>::new());
+        app.add_resource(AssetStorage::<InstancedMesh>::new());
     }
 }

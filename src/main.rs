@@ -15,6 +15,7 @@ use deps::{
         prelude::*,
         schedule::{ReportExecutionOrderAmbiguities, RunOnce, SystemDescriptor},
     },
+    egui,
     parking_lot::RwLock,
     smartstring::alias::String,
     tracing::subscriber::set_global_default as set_global_default_tracing_subscriber,
@@ -40,10 +41,11 @@ use asset::{
 use event::{EventReader, Events};
 use renderer::{
     camera::{ActiveCamera, CameraBundle, CameraProjection},
+    egui::{EguiCommandContext, EguiPlugin},
     light::{Light, LightBundle},
     model::{AddMeshes, Model, ModelVertex},
     render_pass::MainRenderPassPlugin,
-    RendererPlugin, SurfaceResizeEvent,
+    DrawingSurfaceSize, RendererPlugin, SurfaceResizeEvent,
 };
 use transform::{GlobalTransform, Parent, Transform, TransformPlugin};
 
@@ -81,6 +83,7 @@ fn main() -> anyhow::Result<()> {
         .with_plugin(TransformPlugin)
         .with_plugin(RendererPlugin)
         .with_plugin(MainRenderPassPlugin)
+        .with_plugin(EguiPlugin)
         .with_plugin(GltfPlugin)
         .with_resource(CameraMovementSettings {
             angular_speed: std::f64::consts::PI / 2.,
@@ -91,8 +94,9 @@ fn main() -> anyhow::Result<()> {
         .with_startup_system(StartupStage::SpawnEntities, add_gltf_to_draw.system())
         .with_startup_system(StartupStage::SpawnEntities, add_shit_to_draw.system())
         .with_system(move_camera_system.system())
+        .with_system(draw_on_egui.system())
         .with_system(rotate_diamonds_system.system())
-        // .with_system(check_visual_entts.system())
+        //.with_system(check_visual_entts.system())
         .run();
 }
 
@@ -365,6 +369,38 @@ fn rotate_diamonds_system(
     }
 }
  */
+
+fn draw_on_egui(egui_cmds: Res<EguiCommandContext>) {
+    egui::Window::new("stuff")
+        .resizable(true)
+        .show(&egui_cmds, |ui| {
+            ui.label("Bonjurno");
+            ui.label("Bonjurno");
+            ui.label("Bonjurno");
+            ui.label("Bonjurno");
+            ui.label("Bonjurno");
+            ui.label("Bonjurno");
+            ui.label("Bonjurno");
+        });
+    egui::Window::new("another stuff")
+        .resizable(true)
+        .show(&egui_cmds, |ui| {
+            ui.label("hellow egui");
+            ui.label("hellow egui");
+            ui.label("hellow egui");
+            ui.label("hellow egui");
+            ui.label("hellow egui");
+            ui.label("hellow egui");
+            ui.label("hellow egui");
+        });
+    egui::CentralPanel::default().show(&egui_cmds, |ui| {
+        ui.label("Hello world!");
+        if ui.button("Click me").clicked() {
+            deps::tracing::info!("clicked");
+        }
+    });
+}
+
 pub type RwArc<T> = Arc<RwLock<T>>;
 
 #[derive(StageLabel, Clone, Copy, Debug, Hash, PartialEq, Eq)]
@@ -417,13 +453,19 @@ pub struct AppBevy {
 
 pub struct AppExitEvent;
 pub type KeyboardInputEvent = winint_event::KeyboardInput;
-// pub type WinitWindowEvent<'a> = winint_event::WindowEvent<'a>;
-// pub type WinitEvent<'a> = winint_event::Event<'a, ()>;
+pub type WinitEvent = winint_event::Event<'static, ()>;
+pub struct WinitWindowEvent {
+    window_id: WindowId,
+    event: winint_event::WindowEvent<'static>,
+}
 
 impl AppBevy {
     pub fn new() -> Self {
         let event_loop = event_loop::EventLoop::new();
-        let window = window::WindowBuilder::new().build(&event_loop).unwrap();
+        let window = window::WindowBuilder::new()
+            .with_title("culture")
+            .build(&event_loop)
+            .unwrap();
 
         Self {
             world: World::new(),
@@ -450,8 +492,10 @@ impl AppBevy {
                         ),
                 )
                 .with_stage(CoreStage::First, SystemStage::parallel())
+                .with_stage(CoreStage::PreUpdate, SystemStage::parallel())
                 .with_stage(CoreStage::Update, SystemStage::parallel())
-                .with_stage_before(
+                .with_stage(CoreStage::PostUpdate, SystemStage::parallel())
+                /*.with_stage_before(
                     CoreStage::Update,
                     CoreStage::PreUpdate,
                     SystemStage::parallel(),
@@ -460,17 +504,24 @@ impl AppBevy {
                     CoreStage::Update,
                     CoreStage::PostUpdate,
                     SystemStage::parallel(),
-                )
+                )*/
                 .with_stage(CoreStage::Last, SystemStage::parallel()),
             event_loop: Some(event_loop),
             last_render_time: Instant::now(),
         }
         .with_resource(window.id())
+        .with_resource(DrawingSurfaceSize {
+            scale_factor: window.scale_factor(),
+            size: {
+                let window_size = window.inner_size();
+                math::uvec2(window_size.width, window_size.height)
+            },
+        })
         .with_resource(window)
         .with_resource(ReportExecutionOrderAmbiguities)
         .with_event::<AppExitEvent>()
-        // .with_event::<WinitEvent>()
-        // .with_event::<WinitEvent>()
+        .with_event::<WinitEvent>()
+        .with_event::<WinitWindowEvent>()
         .with_event::<KeyboardInputEvent>()
     }
 
@@ -590,8 +641,17 @@ impl AppBevy {
         self.last_render_time = std::time::Instant::now();
         let mut exit_this_frame = false;
         let mut key_events = HashMap::new();
+        let mut winit_events = Vec::<WinitEvent>::new();
+        let mut winit_window_events = Vec::<WinitWindowEvent>::new();
         winint_event_loop.run(move |event, _, control_flow| {
             deps::tracing::trace!("winit event: {:?}", event);
+            let event = if let Some(event) = event.to_static() {
+                event
+            } else {
+                deps::tracing::warn!("non static winit event");
+                return;
+            };
+            winit_events.push(event.clone());
             {
                 let app_exit_events = self.get_event_store::<AppExitEvent>().unwrap();
                 if app_exit_events
@@ -604,9 +664,14 @@ impl AppBevy {
                     exit_this_frame = true;
                 }
             }
+
             match event {
                 Event::WindowEvent { window_id, event } => {
                     deps::tracing::debug!("window event: {:?}", event);
+                    winit_window_events.push(WinitWindowEvent {
+                        window_id,
+                        event: event.clone(),
+                    });
                     if window_id == *self.world.get_resource::<WindowId>().unwrap() {
                         match event {
                             WindowEvent::CloseRequested => self
@@ -633,18 +698,32 @@ impl AppBevy {
                     }
                 }
                 Event::MainEventsCleared => {
-                    self.update();
-                    let mut store = self.get_event_store::<KeyboardInputEvent>().unwrap();
-                    for (_, event) in key_events.drain() {
-                        store.send(event);
+                    {
+                        let mut store = self.get_event_store::<KeyboardInputEvent>().unwrap();
+                        for (_, event) in key_events.drain() {
+                            store.send(event);
+                        }
                     }
+                    {
+                        let mut store = self.get_event_store::<WinitEvent>().unwrap();
+                        for event in winit_events.drain(0..) {
+                            store.send(event);
+                        }
+                    }
+                    {
+                        let mut store = self.get_event_store::<WinitWindowEvent>().unwrap();
+                        for event in winit_window_events.drain(0..) {
+                            store.send(event);
+                        }
+                    }
+                    self.update();
                     // do this after update to give systems a chance to clean up while the AppExit event is in tow
                     if exit_this_frame {
                         *control_flow = event_loop::ControlFlow::Exit;
                     }
                 }
                 _ => {}
-            }
+            };
         })
     }
 }

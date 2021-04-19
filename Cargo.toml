@@ -13,3 +13,6 @@ default = ["dylink"]
 [dependencies]
 dylink = { path = "crates/dylink", optional = true }
 deps = { path = "crates/deps" }
+
+[profile.dev]
+debug = false
