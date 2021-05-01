@@ -102,6 +102,7 @@ fn main() -> anyhow::Result<()> {
 }
 
 pub struct RotationMark;
+pub struct LightRotationMark;
 
 fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
     let parent: Parent = commands
@@ -222,7 +223,7 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
             },
         ))
         .id();
-    commands.insert_resource(ActiveCamera(camera));
+    commands.insert_resource(ActiveCamera(camera.clone()));
     let light_preview_mesh = meshes.add_mesh(
         "cube",
         &[
@@ -278,10 +279,13 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
                 ..Default::default()
             },
         ))
-        .insert(Model {
-            visible: true,
-            mesh_ref: light_preview_mesh.clone(),
-        });
+        .insert_bundle((
+            Model {
+                visible: true,
+                mesh_ref: light_preview_mesh.clone(),
+            },
+            LightRotationMark,
+        ));
     commands
         .spawn_bundle(LightBundle::new(
             Light::Directional {
@@ -292,10 +296,13 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
                 ..Default::default()
             },
         ))
-        .insert(Model {
-            visible: true,
-            mesh_ref: light_preview_mesh.clone(),
-        });
+        .insert_bundle((
+            Model {
+                visible: true,
+                mesh_ref: light_preview_mesh.clone(),
+            },
+            LightRotationMark,
+        ));
     */
     commands
         .spawn_bundle(LightBundle::new(
@@ -314,8 +321,24 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
                 visible: true,
                 mesh_ref: light_preview_mesh.clone(),
             },
+            LightRotationMark,
             parent,
         ));
+    commands
+        .spawn_bundle(LightBundle::new(
+            Light::Spot {
+                color: math::Vec4::ONE,
+                radius: 10.,
+                range: 30.,
+                umbra_angle: std::f32::consts::PI / 3., // 60 degrees
+                penumbra_angle: std::f32::consts::PI / 9., // 15 degrees
+            },
+            Transform {
+                rotation: math::DQuat::from_rotation_y(std::f64::consts::PI),
+                ..Default::default()
+            },
+        ))
+        .insert(Parent::from(camera));
 }
 
 fn add_gltf_to_draw(mut commands: Commands, mut gltf_loader: LoadGltf) {
@@ -338,7 +361,7 @@ fn add_gltf_to_draw(mut commands: Commands, mut gltf_loader: LoadGltf) {
 fn rotate_lights_system(
     // mut cameras: Query<&mut Transform, With<CameraProjection>>,
     // active_camera: Res<ActiveCamera>,
-    mut lights: Query<&mut Transform, With<Light>>,
+    mut lights: Query<&mut Transform, With<LightRotationMark>>,
     delta_t: Res<FrameTime>,
 ) {
     /*let mut camera_xform = cameras

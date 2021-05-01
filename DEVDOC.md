@@ -3,22 +3,28 @@
 ## To-do
 
 - [x] Dynamically link dependencies
-- [x] Cameras
-- [x] Vertex Indexing
-- [x] Transforms
-- [x] Instancing
-- [ ] depth buffer
-- [ ] dear imgui/egui integration
-- [ ] Normal maps
 - [ ] ecs `:(`
   - [ ] archetypes
   - [ ] queries
   - [ ] fn systems
+- [x] Cameras
+- [x] Vertex Indexing
+- [x] Transforms
+- [x] Instancing
+- [x] depth buffer
+- [ ] egui integration
+- [x] lights
+  - [x] directional 
+  - [x] omni 
+  - [x] spot
+- [ ] Normal maps
+- [ ] Material system
 
 ## To-do later
 
 - [ ] optimize buffer maps
 - [ ] improve Z buffer precision
+- [ ] light recipient culling
 
 ## design-doc
 
@@ -52,6 +58,9 @@ Well, I'm giving up on this for now. And since, to avoid precision errors, I'm t
 ### Depth value is 1
 
 Hello there. I've been struggling with this one for four days now, or is it five? Anyways, the depth value i.e. Z in Normalized Device Coords is 1 (Z and W are equal after projection). And thus, nothing renders (it get s clipped)....HA HA!! While in the middle of writing this paragraph, I fuckin SOLVED ITT! Maan, rubber duck fuck yeahhh. So, apparently, you can't set your znear to 0 for perspective projection. FUckk.
+<https://computergraphics.stackexchange.com/questions/5116/how-am-i-able-to-perform-perspective-projection-without-a-near-plane>
+<https://www.reedbeta.com/blog/depth-precision-visualized/>
+
 
 ### Text not visible on EGUI integration
 

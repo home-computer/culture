@@ -89,8 +89,8 @@ struct SpotLight{
     color: vec4<f32>;
     radius: f32;
     range: f32;
-    angle: f32;
-    _padding: f32;
+    umbra_angle: f32;
+    penumbra_angle: f32;
 };
 
 [[block]]
@@ -122,9 +122,6 @@ var<storage> spot_lights: [[access(read)]] SpotLightUniforms;
 
 [[stage(fragment)]]
 fn fs_main(in: VertexOutput) -> [[location(0)]] vec4<f32> {
-    let _temp = omni_lights.count;
-    let _temp_2 = spot_lights.count;
-
     let surface_color: vec3<f32> = vec3<f32>(1.0, 0.5, 0.5);
     // let surface_color: vec3<f32> = vec3<f32>(1.0, 1.0, 1.0);
     // let cool: vec3<f32> = vec3<f32>(0.0, 0.0, 0.55) + (0.25 * surface_color); 
@@ -219,6 +216,69 @@ fn fs_main(in: VertexOutput) -> [[location(0)]] vec4<f32> {
             ii = ii + 1u;
         }    
     }
+
+    // spot light loop
+    ii = 0u;
+    loop {
+        if (ii == spot_lights.count) {
+            break;
+        }
+        let light: SpotLight = spot_lights.lights[ii];
+        let to_light: vec3<f32> = light.position.xyz - in.world_pos.xyz;
+        let distance_to_light: f32 = length(to_light);
+        let light_dir = to_light / distance_to_light;
+        let light_norm_dot: f32 = dot(normal, light_dir); 
+
+        // clamp it to positive values
+        let diffuse: f32 = max(0.0, light_norm_dot);
+
+        let lit = surface_color;
+
+      //// compute reflection vector
+      //let r: vec3<f32> = reflect(normal, light_dir);
+      //let s: f32 = clamp((100.0 * dot(r, view_dir)) - 97.0, 0.0, 1.0);
+
+      //// linearly interpolate between highlight and clor using s
+      //let lit: vec3<f32> = s * highlight + (1.0 - s) * warm;
+
+        var light_color: vec3<f32> = light.color.rgb;
+
+        // distance attenuation
+        var attenuator: f32 = light.range / max(light.radius, distance_to_light);
+        attenuator = attenuator * attenuator;
+
+        // light cutoff
+        var windowing: f32 = distance_to_light / light.range;
+        windowing = windowing * windowing * windowing * windowing;
+        windowing = 1.0 - windowing;
+        windowing = max(0.0, windowing);
+        windowing = windowing * windowing;
+        attenuator = attenuator * windowing;
+
+        // directional attenuation
+
+        // - - dot = |a| |b| cos 0
+        // -- we just want the cos here and both a and b are unit length
+        let cos_to_surface = dot(-light_dir, light.direction.xyz);
+
+        let cos_umbra: f32 = cos(light.umbra_angle);
+        let cos_penumbra: f32 = cos(light.penumbra_angle);
+        // t is the directional attenuator
+        var t: f32 = (cos_to_surface - cos_umbra) / (cos_penumbra - cos_umbra); 
+        t = clamp(t, 0.0, 1.0);
+        t = t * t;
+        attenuator = attenuator * t;
+
+        light_color = light_color * attenuator;
+
+        // add light contribution
+        color = color + (diffuse * light_color * lit);
+//      color = vec3<f32>(1.0, 0.0, 0.0);
+        continuing {
+            ii = ii + 1u;
+        }    
+    }
+
 
     return vec4<f32>(color, 1.0);
 //  return vec4<f32>(1.0, 1.0, 1.0, 1.0);
