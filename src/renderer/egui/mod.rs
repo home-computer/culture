@@ -551,7 +551,7 @@ impl EguiPlugin {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::Buffer( wgpu::BufferBinding {
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                         buffer: &uniform_buffer.buffer,
                         offset: 0,
                         size: None,

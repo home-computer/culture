@@ -239,12 +239,14 @@ impl MainRenderPassPlugin {
                     }),
                     multisample: wgpu::MultisampleState::default(),
                 }),
-                clear_color: wgpu::Color {
+                /* clear_color: wgpu::Color {
                     a: 1.,
                     r: 0.15,
                     g: 0.25,
                     b: 0.35,
-                },
+                },*/
+                clear_color: wgpu::Color::BLACK,
+
             }
         };
         commands.insert_resource(main_pass);

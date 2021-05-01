@@ -269,7 +269,7 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
             2, 1, 5, 5, 6, 2, // bottom right
         ]),
     );
-    commands
+    /*commands
         .spawn_bundle(LightBundle::new(
             Light::Directional {
                 color: math::Vec4::ONE,
@@ -296,7 +296,26 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
             visible: true,
             mesh_ref: light_preview_mesh.clone(),
         });
-
+    */
+    commands
+        .spawn_bundle(LightBundle::new(
+            Light::Omni {
+                color: math::Vec4::ONE,
+                radius: 10.,
+                range: 30.,
+            },
+            Transform {
+                rotation: math::DQuat::from_rotation_y(0.5 * std::f64::consts::PI),
+                ..Default::default()
+            },
+        ))
+        .insert_bundle((
+            Model {
+                visible: true,
+                mesh_ref: light_preview_mesh.clone(),
+            },
+            parent,
+        ));
 }
 
 fn add_gltf_to_draw(mut commands: Commands, mut gltf_loader: LoadGltf) {

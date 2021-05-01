@@ -125,9 +125,10 @@ fn fs_main(in: VertexOutput) -> [[location(0)]] vec4<f32> {
     let _temp = omni_lights.count;
     let _temp_2 = spot_lights.count;
 
-    // let surface_color: vec3<f32> = vec3<f32>(1.0, 0.5, 0.5);
-    let surface_color: vec3<f32> = vec3<f32>(1.0, 1.0, 1.0);
-    let cool: vec3<f32> = vec3<f32>(0.0, 0.0, 0.55) + (0.25 * surface_color); 
+    let surface_color: vec3<f32> = vec3<f32>(1.0, 0.5, 0.5);
+    // let surface_color: vec3<f32> = vec3<f32>(1.0, 1.0, 1.0);
+    // let cool: vec3<f32> = vec3<f32>(0.0, 0.0, 0.55) + (0.25 * surface_color); 
+    let cool: vec3<f32> = vec3<f32>(0.0, 0.0, 0.0);
     let warm: vec3<f32> = vec3<f32>(0.3, 0.3, 0.55) + (0.25 * surface_color); 
     // let highlight = vec3<f32>(1.0, 1.0, 1.0); 
     let highlight: vec3<f32> = vec3<f32>(2.0, 2.0, 2.0); 
@@ -136,9 +137,12 @@ fn fs_main(in: VertexOutput) -> [[location(0)]] vec4<f32> {
     let view_dir = vec3<f32>(0.0, 0.0, 1.0);
     // interpolation can denormalize the normal vectors
     let normal = normalize(in.normal);
-
+    
+    // set unlit color
     var color: vec3<f32> = cool * 0.5; // start wit the unlit value (ambient)
     // var color: vec3<f32> = surface_color * 0.25;
+
+    // directional light loop
     var ii: u32 = 0u;
     loop {
         if (ii == directional_lights.count) {
@@ -146,15 +150,17 @@ fn fs_main(in: VertexOutput) -> [[location(0)]] vec4<f32> {
         }
         let light: DirectionLight = directional_lights.lights[ii];
         let light_dir: vec3<f32> = light.direction.xyz;
-        let light_norm_dot: f32 = dot(normal, light_dir); 
+        let light_norm_dot: f32 = dot(normal, light_dir);
+
         // clamp it to positive values
         let diffuse: f32 = max(0.0, light_norm_dot);
 
-        // let lit = vec3<f32>(1.0, 1.0, 1.0);
+        // let lit = surface_color;
 
         // compute reflection vector
         let r: vec3<f32> = reflect(normal, light_dir);
         let s: f32 = clamp((100.0 * dot(r, view_dir)) - 97.0, 0.0, 1.0);
+
         // linearly interpolate between highlight and clor using s
         let lit: vec3<f32> = s * highlight + (1.0 - s) * warm;
 
@@ -165,6 +171,55 @@ fn fs_main(in: VertexOutput) -> [[location(0)]] vec4<f32> {
             ii = ii + 1u;
         }    
     }
+
+    // omni light loop
+    ii = 0u;
+    loop {
+        if (ii == omni_lights.count) {
+            break;
+        }
+        let light: OmniLight = omni_lights.lights[ii];
+        let to_light: vec3<f32> = light.position.xyz - in.world_pos.xyz;
+        let distance_to_light: f32 = length(to_light);
+        let light_dir = to_light / distance_to_light;
+        let light_norm_dot: f32 = dot(normal, light_dir); 
+
+        // clamp it to positive values
+        let diffuse: f32 = max(0.0, light_norm_dot);
+
+        let lit = surface_color;
+
+      //// compute reflection vector
+      //let r: vec3<f32> = reflect(normal, light_dir);
+      //let s: f32 = clamp((100.0 * dot(r, view_dir)) - 97.0, 0.0, 1.0);
+
+      //// linearly interpolate between highlight and clor using s
+      //let lit: vec3<f32> = s * highlight + (1.0 - s) * warm;
+
+        var light_color: vec3<f32> = light.color.rgb;
+
+        // distance attenuation
+        var attenuator: f32 = light.range / max(light.radius, distance_to_light);
+        attenuator = attenuator * attenuator;
+
+        // light cutoff
+        var windowing: f32 = distance_to_light / light.range;
+        windowing = windowing * windowing * windowing * windowing;
+        windowing = 1.0 - windowing;
+        windowing = max(0.0, windowing);
+        windowing = windowing * windowing;
+        attenuator = attenuator * windowing;
+
+        light_color = light_color * attenuator;
+
+        // add light contribution
+        color = color + (diffuse * light_color * lit);
+//      color = vec3<f32>(1.0, 0.0, 0.0);
+        continuing {
+            ii = ii + 1u;
+        }    
+    }
+
     return vec4<f32>(color, 1.0);
 //  return vec4<f32>(1.0, 1.0, 1.0, 1.0);
 //  return vec4<f32>(in.proj_pos.z, in.proj_pos.z, in.proj_pos.z, 1.0);
