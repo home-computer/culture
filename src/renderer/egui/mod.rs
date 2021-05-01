@@ -1,7 +1,7 @@
 // TODO: clipboard
 // TODO: web support
 
-use std::{borrow::Cow, ops::Deref, path::PathBuf};
+use std::ops::Deref;
 
 use deps::{
     bevy::ecs::{self as bevy_ecs, prelude::*},
@@ -22,9 +22,7 @@ use deps::{
 };
 
 use crate::{
-    asset::{AssetId, AssetMaster, AssetStorage, PlaintextFile},
-    event::EventReader,
-    math, AppBevy, CoreStage, Plugin, Time, WinitEvent,
+    asset::AssetStorage, event::EventReader, math, AppBevy, CoreStage, Plugin, Time, WinitEvent,
 };
 
 use super::{
@@ -501,7 +499,7 @@ impl EguiPlugin {
         mut commands: Commands,
         swap_chain_format: Res<SwapchainFormat>,
         gpu_device: Res<wgpu::Device>,
-        asset_master: Res<AssetMaster>,
+        // asset_master: Res<AssetMaster>,
         mut shaders_assets: ResMut<AssetStorage<wgpu::ShaderModule>>,
     ) {
         let sampler = gpu_device.create_sampler(&wgpu::SamplerDescriptor {
@@ -553,11 +551,11 @@ impl EguiPlugin {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::Buffer {
+                    resource: wgpu::BindingResource::Buffer( wgpu::BufferBinding {
                         buffer: &uniform_buffer.buffer,
                         offset: 0,
                         size: None,
-                    },
+                    }),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -636,7 +634,7 @@ impl EguiPlugin {
                             operation: wgpu::BlendOperation::Add,
                         },
                     }),
-                    format: swap_chain_format.0.clone(),
+                    format: swap_chain_format.0,
                     write_mask: wgpu::ColorWrite::ALL,
                 }],
             }),
@@ -1141,9 +1139,9 @@ fn winit_to_egui_modifiers(modifiers: ModifiersState) -> egui::Modifiers {
 /// We only want printable characters and ignore all special keys.
 #[inline]
 fn is_printable(chr: char) -> bool {
-    let is_in_private_use_area = '\u{e000}' <= chr && chr <= '\u{f8ff}'
-        || '\u{f0000}' <= chr && chr <= '\u{ffffd}'
-        || '\u{100000}' <= chr && chr <= '\u{10fffd}';
+    let is_in_private_use_area = ('\u{e000}'..='\u{f8ff}').contains(&chr)
+        || ('\u{f0000}'..='\u{ffffd}').contains(&chr)
+        || ('\u{100000}'..='\u{10fffd}').contains(&chr);
 
     !is_in_private_use_area && !chr.is_ascii_control()
 }

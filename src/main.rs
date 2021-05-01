@@ -96,6 +96,7 @@ fn main() -> anyhow::Result<()> {
         .with_system(move_camera_system.system())
         .with_system(draw_on_egui.system())
         .with_system(rotate_diamonds_system.system())
+        .with_system(rotate_lights_system.system())
         //.with_system(check_visual_entts.system())
         .run();
 }
@@ -222,16 +223,80 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
         ))
         .id();
     commands.insert_resource(ActiveCamera(camera));
+    let light_preview_mesh = meshes.add_mesh(
+        "cube",
+        &[
+            ModelVertex {
+                position: [0., 1., 0.5].into(),
+                normal: math::Vec3::Z,
+            },
+            ModelVertex {
+                position: [-1., 0., 0.5].into(),
+                normal: math::Vec3::Z,
+            },
+            ModelVertex {
+                position: [0., -1., 0.5].into(),
+                normal: math::Vec3::Z,
+            },
+            ModelVertex {
+                position: [1., 0., 0.5].into(),
+                normal: math::Vec3::Z,
+            },
+            ModelVertex {
+                position: [0., 1., -0.5].into(),
+                normal: -math::Vec3::Z,
+            },
+            ModelVertex {
+                position: [-1., 0., -0.5].into(),
+                normal: -math::Vec3::Z,
+            },
+            ModelVertex {
+                position: [0., -1., -0.5].into(),
+                normal: -math::Vec3::Z,
+            },
+            ModelVertex {
+                position: [1., 0., -0.5].into(),
+                normal: -math::Vec3::Z,
+            },
+        ][..],
+        // Some(Indices::U32(&[0, 1, 2, 2, 3, 0])),
+        Some(&[
+            0, 1, 3, 1, 2, 3, // front
+            7, 5, 4, 7, 6, 5, // back
+            0, 3, 4, 3, 7, 4, // top right
+            0, 4, 1, 4, 5, 1, // top left
+            2, 6, 7, 7, 3, 2, // bottom right
+            2, 1, 5, 5, 6, 2, // bottom right
+        ]),
+    );
+    commands
+        .spawn_bundle(LightBundle::new(
+            Light::Directional {
+                color: math::Vec4::ONE,
+            },
+            Transform {
+                ..Default::default()
+            },
+        ))
+        .insert(Model {
+            visible: true,
+            mesh_ref: light_preview_mesh.clone(),
+        });
+    commands
+        .spawn_bundle(LightBundle::new(
+            Light::Directional {
+                color: math::Vec4::ONE,
+            },
+            Transform {
+                rotation: math::DQuat::from_rotation_y(0.5 * std::f64::consts::PI),
+                ..Default::default()
+            },
+        ))
+        .insert(Model {
+            visible: true,
+            mesh_ref: light_preview_mesh.clone(),
+        });
 
-    commands.spawn_bundle(LightBundle::new(
-        Light {
-            color: math::Vec3::ONE,
-        },
-        Transform {
-            translation: [50.0, 50., 50.].into(),
-            ..Default::default()
-        },
-    ));
 }
 
 fn add_gltf_to_draw(mut commands: Commands, mut gltf_loader: LoadGltf) {
@@ -251,19 +316,22 @@ fn add_gltf_to_draw(mut commands: Commands, mut gltf_loader: LoadGltf) {
     ));
 }
 
-/* fn rotate_camera_system(
-    mut cameras: Query<&mut Transform, With<CameraProjection>>,
-    active_camera: Res<ActiveCamera>,
+fn rotate_lights_system(
+    // mut cameras: Query<&mut Transform, With<CameraProjection>>,
+    // active_camera: Res<ActiveCamera>,
+    mut lights: Query<&mut Transform, With<Light>>,
     delta_t: Res<FrameTime>,
 ) {
-    let mut camera_xform = cameras
-        .get_mut(active_camera.0)
-        .expect("active camera not in world");
+    /*let mut camera_xform = cameras
+    .get_mut(active_camera.0)
+    .expect("active camera not in world"); */
     let rotator =
         math::DQuat::from_rotation_y((10. * (1. / math::DEGREE_TO_RADIAN_RATIO)) * delta_t.0);
-    // camera_xform.translation = rotator * camera_xform.translation;
-    camera_xform.rotation *= rotator;
-} */
+    for mut xform in lights.iter_mut() {
+        xform.rotation *= rotator;
+        xform.translation = rotator * xform.translation;
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CameraMovementSettings {
@@ -375,14 +443,12 @@ fn draw_on_egui(egui_cmds: Res<EguiCommandContext>) {
         .resizable(true)
         .show(&egui_cmds, |ui| {
             ui.label("Bonjurno");
-            ui.label("Bonjurno");
-            ui.label("Bonjurno");
-            ui.label("Bonjurno");
-            ui.label("Bonjurno");
-            ui.label("Bonjurno");
-            ui.label("Bonjurno");
+
+            if ui.button("Click me").clicked() {
+                deps::tracing::info!("clicked");
+            }
         });
-    egui::Window::new("another stuff")
+    /* egui::Window::new("another stuff")
         .resizable(true)
         .show(&egui_cmds, |ui| {
             ui.label("hellow egui");
@@ -399,6 +465,7 @@ fn draw_on_egui(egui_cmds: Res<EguiCommandContext>) {
             deps::tracing::info!("clicked");
         }
     });
+    */
 }
 
 pub type RwArc<T> = Arc<RwLock<T>>;

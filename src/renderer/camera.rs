@@ -15,7 +15,7 @@ use crate::{
 };
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default,Zeroable, Pod)]
+#[derive(Debug, Clone, Copy, Default, Zeroable, Pod)]
 pub struct CamUniform {
     pub position: math::Vec4,
     pub view_projection: math::Mat4,
@@ -37,7 +37,7 @@ impl CamUniform {
         };
 }
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Clone)]
 pub enum CameraProjection {
     Ortho {
         near: f64, // hither

@@ -7,14 +7,14 @@ use std::{borrow::Cow, path::PathBuf};
 
 use crate::{
     asset::{AssetId, AssetMaster, AssetStorage, PlaintextFile},
-    math, AppBevy, Plugin,
+    AppBevy, Plugin,
 };
 
 use super::{
     camera::{self, ActiveCameraResources, CamUniform},
     instances::InstanceRaw,
     instances::{self, InstancedMesh},
-    light::{self, ActiveLightResources, LightUniform},
+    light::{self, ActiveLightResources, DirectionalLights, LightUniforms, OmniLights, SpotLights},
     model::{ModelVertex, Vertex},
     texture::DepthBufferResources,
     ActiveRenderContext, RenderStage, SwapchainFormat,
@@ -68,22 +68,63 @@ impl MainRenderPassPlugin {
 
         let active_light_resources = {
             let bind_group_layout =
-                gpu_device.create_bind_group_layout(&LightUniform::BIND_GROUP_LAYOUT_DESC);
+                gpu_device.create_bind_group_layout(&LightUniforms::LIGHT_BIND_GROUP_LAYOUT_DESC);
             let uniform_buffer = gpu_device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("LightUniform buffer"),
-                contents: &bytemuck::bytes_of(&LightUniform {
-                    color: math::Vec3::ONE,
-                    position: math::vec3(100., 100., 100.),
-                }),
-                usage: wgpu::BufferUsage::UNIFORM | wgpu::BufferUsage::COPY_DST,
+                contents: &LightUniforms::zeroed().as_byte_slice(),
+                usage: wgpu::BufferUsage::STORAGE | wgpu::BufferUsage::COPY_DST,
             });
             let bind_group = gpu_device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("LightUniform bind group"),
                 layout: &bind_group_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform_buffer.as_entire_binding(),
-                }],
+                entries: &[
+                    /*
+                     wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uniform_buffer.as_entire_binding(),
+                    },*/
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &uniform_buffer,
+                            offset: 0 as wgpu::BufferAddress,
+                            size: Some(
+                                std::num::NonZeroU64::new(
+                                    std::mem::size_of::<DirectionalLights>() as u64
+                                )
+                                .unwrap(),
+                            ),
+                        }),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &uniform_buffer,
+                            offset: (std::mem::size_of::<DirectionalLights>()
+                                + LightUniforms::PADDING_1_SIZE)
+                                as wgpu::BufferAddress,
+                            size: Some(
+                                std::num::NonZeroU64::new(std::mem::size_of::<OmniLights>() as u64)
+                                    .unwrap(),
+                            ),
+                        }),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &uniform_buffer,
+                            offset: (std::mem::size_of::<DirectionalLights>()
+                                + LightUniforms::PADDING_1_SIZE
+                                + std::mem::size_of::<OmniLights>()
+                                + LightUniforms::PADDING_2_SIZE)
+                                as wgpu::BufferAddress,
+                            size: Some(
+                                std::num::NonZeroU64::new(std::mem::size_of::<SpotLights>() as u64)
+                                    .unwrap(),
+                            ),
+                        }),
+                    },
+                ],
             });
             ActiveLightResources {
                 bind_group,
@@ -181,7 +222,7 @@ impl MainRenderPassPlugin {
                     fragment: Some(wgpu::FragmentState {
                         module: &shader,
                         entry_point: "fs_main",
-                        targets: &[swap_chain_format.0.clone().into()],
+                        targets: &[swap_chain_format.0.into()],
                     }),
                     primitive: wgpu::PrimitiveState {
                         front_face: wgpu::FrontFace::Ccw,
@@ -200,9 +241,9 @@ impl MainRenderPassPlugin {
                 }),
                 clear_color: wgpu::Color {
                     a: 1.,
-                    r: 0.35,
-                    g: 0.45,
-                    b: 0.5,
+                    r: 0.15,
+                    g: 0.25,
+                    b: 0.35,
                 },
             }
         };

@@ -75,7 +75,7 @@ impl LoadGltf<'_> {
                         commands,
                         &asset,
                         &mut processed_meshes,
-                        scene_root.clone().into(), /* &(|| None) */
+                        scene_root.into(), /* &(|| None) */
                         &node,
                     )
                 }

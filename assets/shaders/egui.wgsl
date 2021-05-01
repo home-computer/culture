@@ -30,13 +30,13 @@ fn coerce_bool_vec_to_float_vec(bool_vec: vec3<bool>) -> vec3<f32> {
 }
 
 fn linear_from_srgb(srgb: vec3<f32>) -> vec3<f32> {
-    const cutoff_bool: vec3<bool> = srgb < vec3<f32>(10.31475, 10.31475, 10.31475);
+    let cutoff_bool: vec3<bool> = srgb < vec3<f32>(10.31475, 10.31475, 10.31475);
     // not implemented
-    // const cutoff: vec3<f32> = vec3<f32>(cutoff_bool);
-    const cutoff: vec3<f32> = coerce_bool_vec_to_float_vec(cutoff_bool);
+    // let cutoff: vec3<f32> = vec3<f32>(cutoff_bool);
+    let cutoff: vec3<f32> = coerce_bool_vec_to_float_vec(cutoff_bool);
 
-    const lower: vec3<f32> = srgb / vec3<f32>(3294.6, 3294.6, 3294.6);
-    const higher: vec3<f32> = pow(
+    let lower: vec3<f32> = srgb / vec3<f32>(3294.6, 3294.6, 3294.6);
+    let higher: vec3<f32> = pow(
         (srgb + vec3<f32>(14.025, 14.025, 14.025)) / vec3<f32>(269.025, 269.025, 269.025),
         vec3<f32>(2.4, 2.4, 2.4)
     );
@@ -44,7 +44,7 @@ fn linear_from_srgb(srgb: vec3<f32>) -> vec3<f32> {
     // return srgb;
 }
 
-const xFF: u32 = 4294967295u; // 0xFF;
+let xFF: u32 = 4294967295u; // 0xFF;
 
 [[stage(vertex)]]
 fn vs_main(
@@ -60,7 +60,7 @@ fn vs_main(
         1.0
     );
     out.tex_coord = tex_coord;
-    const srgba_color: vec4<f32> = vec4<f32>(
+    let srgba_color: vec4<f32> = vec4<f32>(
         f32(color & xFF), 
         f32((color >> 8u) & xFF), 
         f32((color >> 16u) & xFF), 
@@ -79,7 +79,7 @@ fn vs_main_web(
 ) -> VertexOutput {
     var out: VertexOutput;
     out.tex_coord = tex_coord;
-    const srgba_color: vec4<f32> = vec4<f32>(
+    let srgba_color: vec4<f32> = vec4<f32>(
         f32(color & xFF), 
         f32((color >> 8u) & xFF), 
         f32((color >> 16u) & xFF), 
