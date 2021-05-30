@@ -45,6 +45,7 @@ use renderer::{
     light::{Light, LightBundle},
     model::{AddMeshes, Model, ModelVertex},
     render_pass::MainRenderPassPlugin,
+    msaa::MSAASettings,
     DrawingSurfaceSize, RendererPlugin, SurfaceResizeEvent,
 };
 use transform::{GlobalTransform, Parent, Transform, TransformPlugin};
@@ -82,6 +83,7 @@ fn main() -> anyhow::Result<()> {
         .with_plugin(AssetsPlugin)
         .with_plugin(TransformPlugin)
         .with_plugin(RendererPlugin)
+        .with_resource(MSAASettings{sample_count: std::num::NonZeroU32::new(2).unwrap()})
         .with_plugin(MainRenderPassPlugin)
         .with_plugin(EguiPlugin)
         .with_plugin(GltfPlugin)
@@ -120,35 +122,35 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
         "diamonds",
         &[
             ModelVertex {
-                position: [0., 1., 0.1].into(),
+                position: [0., 0.5, 0.1].into(),
                 normal: math::Vec3::Z,
             },
             ModelVertex {
-                position: [-1., 0., 0.1].into(),
+                position: [-0.5, 0., 0.1].into(),
                 normal: math::Vec3::Z,
             },
             ModelVertex {
-                position: [0., -1., 0.1].into(),
+                position: [0., -0.5, 0.1].into(),
                 normal: math::Vec3::Z,
             },
             ModelVertex {
-                position: [1., 0., 0.1].into(),
+                position: [0.5, 0., 0.1].into(),
                 normal: math::Vec3::Z,
             },
             ModelVertex {
-                position: [0., 1., -0.1].into(),
+                position: [0., 0.5, -0.1].into(),
                 normal: -math::Vec3::Z,
             },
             ModelVertex {
-                position: [-1., 0., -0.1].into(),
+                position: [-0.5, 0., -0.1].into(),
                 normal: -math::Vec3::Z,
             },
             ModelVertex {
-                position: [0., -1., -0.1].into(),
+                position: [0., -0.5, -0.1].into(),
                 normal: -math::Vec3::Z,
             },
             ModelVertex {
-                position: [1., 0., -0.1].into(),
+                position: [0.5, 0., -0.1].into(),
                 normal: -math::Vec3::Z,
             },
         ][..],
@@ -228,35 +230,35 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
         "cube",
         &[
             ModelVertex {
-                position: [0., 1., 0.5].into(),
+                position: [0., 0.5, 0.5].into(),
                 normal: math::Vec3::Z,
             },
             ModelVertex {
-                position: [-1., 0., 0.5].into(),
+                position: [-0.5, 0., 0.5].into(),
                 normal: math::Vec3::Z,
             },
             ModelVertex {
-                position: [0., -1., 0.5].into(),
+                position: [0., -0.5, 0.5].into(),
                 normal: math::Vec3::Z,
             },
             ModelVertex {
-                position: [1., 0., 0.5].into(),
+                position: [0.5, 0., 0.5].into(),
                 normal: math::Vec3::Z,
             },
             ModelVertex {
-                position: [0., 1., -0.5].into(),
+                position: [0., 0.5, -0.5].into(),
                 normal: -math::Vec3::Z,
             },
             ModelVertex {
-                position: [-1., 0., -0.5].into(),
+                position: [-0.5, 0., -0.5].into(),
                 normal: -math::Vec3::Z,
             },
             ModelVertex {
-                position: [0., -1., -0.5].into(),
+                position: [0., -0.5, -0.5].into(),
                 normal: -math::Vec3::Z,
             },
             ModelVertex {
-                position: [1., 0., -0.5].into(),
+                position: [0.5, 0., -0.5].into(),
                 normal: -math::Vec3::Z,
             },
         ][..],
@@ -270,40 +272,41 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
             2, 1, 5, 5, 6, 2, // bottom right
         ]),
     );
-    /*commands
-        .spawn_bundle(LightBundle::new(
-            Light::Directional {
-                color: math::Vec4::ONE,
-            },
-            Transform {
-                ..Default::default()
-            },
-        ))
-        .insert_bundle((
-            Model {
-                visible: true,
-                mesh_ref: light_preview_mesh.clone(),
-            },
-            LightRotationMark,
-        ));
-    commands
-        .spawn_bundle(LightBundle::new(
-            Light::Directional {
-                color: math::Vec4::ONE,
-            },
-            Transform {
-                rotation: math::DQuat::from_rotation_y(0.5 * std::f64::consts::PI),
-                ..Default::default()
-            },
-        ))
-        .insert_bundle((
-            Model {
-                visible: true,
-                mesh_ref: light_preview_mesh.clone(),
-            },
-            LightRotationMark,
-        ));
-    */
+    /*
+     *commands
+     *    .spawn_bundle(LightBundle::new(
+     *        Light::Directional {
+     *            color: math::Vec4::ONE,
+     *        },
+     *        Transform {
+     *            ..Default::default()
+     *        },
+     *    ))
+     *    .insert_bundle((
+     *        Model {
+     *            visible: true,
+     *            mesh_ref: light_preview_mesh.clone(),
+     *        },
+     *        LightRotationMark,
+     *    ));
+     *commands
+     *    .spawn_bundle(LightBundle::new(
+     *        Light::Directional {
+     *            color: math::Vec4::ONE,
+     *        },
+     *        Transform {
+     *            rotation: math::DQuat::from_rotation_y(0.5 * std::f64::consts::PI),
+     *            ..Default::default()
+     *        },
+     *    ))
+     *    .insert_bundle((
+     *        Model {
+     *            visible: true,
+     *            mesh_ref: light_preview_mesh.clone(),
+     *        },
+     *        LightRotationMark,
+     *    ));
+     */
     commands
         .spawn_bundle(LightBundle::new(
             Light::Omni {
@@ -328,8 +331,8 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
         .spawn_bundle(LightBundle::new(
             Light::Spot {
                 color: math::Vec4::ONE,
-                radius: 10.,
-                range: 30.,
+                radius: 0.1,
+                range: 20.,
                 umbra_angle: std::f32::consts::PI / 3., // 60 degrees
                 penumbra_angle: std::f32::consts::PI / 9., // 15 degrees
             },
@@ -446,7 +449,7 @@ fn move_camera_system(
     let cam_rotation = camera_xform.rotation;
     camera_xform.translation += cam_rotation * linear_vel;
 
-    let rotator = math::DQuat::from_rotation_ypr(angular_vel.y, angular_vel.x, angular_vel.z);
+    let rotator = math::DQuat::from_euler(math::EulerRot::YXZ, angular_vel.y, angular_vel.x, angular_vel.z);
     camera_xform.rotation *= rotator;
     // deps::tracing::info!("resulting xform: {:?}", camera_xform);
 }
@@ -490,24 +493,6 @@ fn draw_on_egui(egui_cmds: Res<EguiCommandContext>) {
                 deps::tracing::info!("clicked");
             }
         });
-    /* egui::Window::new("another stuff")
-        .resizable(true)
-        .show(&egui_cmds, |ui| {
-            ui.label("hellow egui");
-            ui.label("hellow egui");
-            ui.label("hellow egui");
-            ui.label("hellow egui");
-            ui.label("hellow egui");
-            ui.label("hellow egui");
-            ui.label("hellow egui");
-        });
-    egui::CentralPanel::default().show(&egui_cmds, |ui| {
-        ui.label("Hello world!");
-        if ui.button("Click me").clicked() {
-            deps::tracing::info!("clicked");
-        }
-    });
-    */
 }
 
 pub type RwArc<T> = Arc<RwLock<T>>;

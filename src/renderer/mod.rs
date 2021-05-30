@@ -31,6 +31,7 @@ pub mod egui;
 pub mod instances;
 pub mod light;
 pub mod model;
+pub mod msaa;
 pub mod render_pass;
 pub mod texture;
 
@@ -39,8 +40,6 @@ pub struct ActiveRenderContext {
     cmd_encoder: Option<wgpu::CommandEncoder>,
     swapchain_frame: Option<wgpu::SwapChainFrame>,
 }
-
-pub struct SwapchainFormat(wgpu::TextureFormat);
 
 #[derive(Debug, Hash, PartialEq, Eq, Clone, SystemLabel)]
 pub enum RendererSystemLabels {
@@ -53,6 +52,7 @@ pub enum RenderStage {
     PreDraw,
     Draw,
     PostDraw,
+    ResizeEvent,
 }
 
 pub struct RendererPlugin;
@@ -140,8 +140,8 @@ impl RendererPlugin {
 
             let swap_chain_desc = wgpu::SwapChainDescriptor {
                 usage: wgpu::TextureUsage::RENDER_ATTACHMENT,
-                //format: swapchain_format,
-                format: wgpu::TextureFormat::Bgra8UnormSrgb,
+                format: swapchain_format,
+                //format: wgpu::TextureFormat::Bgra8UnormSrgb,
                 width: surface_size.x,
                 height: surface_size.y,
                 present_mode: wgpu::PresentMode::Fifo,
@@ -155,7 +155,6 @@ impl RendererPlugin {
             commands.insert_resource(wgpu_adapter);
             commands.insert_resource(gpu_device);
             commands.insert_resource(cmd_queue);
-            commands.insert_resource(SwapchainFormat(swapchain_format))
         });
     }
 
@@ -232,6 +231,7 @@ impl Deref for SurfaceResizeEvent {
     }
 }
 
+// FIXME: make this modular
 #[allow(clippy::too_many_arguments)]
 fn resize_event_handler(
     mut commands: Commands,
@@ -244,6 +244,7 @@ fn resize_event_handler(
     mut cameras: Query<&mut CameraProjection>,
     active_camera: Option<Res<ActiveCamera>>,
     mut depth_buffer_resources: ResMut<DepthBufferResources>,
+    mut msaa_resources: ResMut<msaa::MSAAResources>,
 ) {
     if let Some(SurfaceResizeEvent(surface_size)) = resize_events.iter().last() {
         //  if let Some(SurfaceResizeEvent(surface_size)) = surface_size {
@@ -264,7 +265,23 @@ fn resize_event_handler(
             }
         }
 
-        depth_buffer_resources.texture =
-            DepthBufferResources::create_texture(&gpu_device, &swap_chain_desc);
+        if let Some(framebuffer) = msaa_resources.frame_buffer.take() {
+            msaa_resources.frame_buffer = Some(msaa::MSAAFramebuffer::new(
+                framebuffer.sample_count,
+                &gpu_device,
+                &swap_chain_desc,
+            ));
+            depth_buffer_resources.texture = DepthBufferResources::create_texture(
+                &gpu_device,
+                &swap_chain_desc,
+                framebuffer.sample_count,
+            );
+        } else {
+            depth_buffer_resources.texture = DepthBufferResources::create_texture(
+                &gpu_device,
+                &swap_chain_desc,
+                std::num::NonZeroU32::new(1).unwrap(),
+            );
+        }
     }
 }

@@ -12,7 +12,7 @@
 - [x] Transforms
 - [x] Instancing
 - [x] depth buffer
-- [ ] egui integration
+- [x] egui integration
 - [x] lights
   - [x] directional 
   - [x] omni 
@@ -69,3 +69,5 @@ I tried to port <https://github.com/hasenback/egui_wgpu_integration> and <https:
 Rubber duck, right.
 
 For some reason, the text's invisble. When making egui windows, the background and it's shadow is visible but the rest of the contents along with it's fill color is not visible. I disabled backface culling, I checked it in renderdoc (the meshes are being sent correctly), I went over the code multiple times to no avail. Maybe I should try asking for help.
+
+This issue has resolved itself after recent updates to...if I'm not mitaken, `wgpu`.

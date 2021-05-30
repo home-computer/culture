@@ -230,7 +230,7 @@ impl From<gltf::scene::Transform> for Transform {
                 scale,
             } => Self {
                 translation: math::Vec3::from(translation).as_f64(),
-                rotation: math::Quat::from(rotation).as_f64(),
+                rotation: math::Quat::from_array(rotation).as_f64(),
                 scale: math::Vec3::from(scale).as_f64(),
             },
         }

@@ -1,7 +1,6 @@
 [package]
 name = "culture"
 version = "0.1.0"
-authors = ["Yohe-Am <56622350+Yohe-Am@users.noreply.github.com>"]
 edition = "2018"
 
 [workspace]
@@ -16,3 +15,7 @@ deps = { path = "crates/deps" }
 
 [profile.dev]
 debug = false
+#opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

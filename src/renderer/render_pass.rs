@@ -17,7 +17,8 @@ use super::{
     light::{self, ActiveLightResources, DirectionalLights, LightUniforms, OmniLights, SpotLights},
     model::{ModelVertex, Vertex},
     texture::DepthBufferResources,
-    ActiveRenderContext, RenderStage, SwapchainFormat,
+    msaa,
+    ActiveRenderContext, RenderStage, 
 };
 
 #[derive(Debug, Hash, PartialEq, Eq, Clone, SystemLabel)]
@@ -37,11 +38,11 @@ impl MainRenderPassPlugin {
     #[allow(clippy::too_many_arguments)]
     pub fn setup_render_pass(
         mut commands: Commands,
-        swap_chain_format: Res<SwapchainFormat>,
         swap_chain_desc: Res<wgpu::SwapChainDescriptor>,
         gpu_device: Res<wgpu::Device>,
         asset_master: Res<AssetMaster>,
         mut shaders_assets: ResMut<AssetStorage<wgpu::ShaderModule>>,
+        msaa_settings: Option<Res<msaa::MSAASettings>>,
     ) {
         let active_camera_resources = {
             let bind_group_layout =
@@ -132,9 +133,22 @@ impl MainRenderPassPlugin {
                 uniform_buffer,
             }
         };
-
+        let msaa_settings = msaa_settings.map(|s| *s).unwrap_or_default();
+        let msaa_resources = {
+            if msaa_settings.sample_count.get() == 1 {
+                msaa::MSAAResources { frame_buffer: None }
+            } else {
+                msaa::MSAAResources {
+                    frame_buffer: Some(msaa::MSAAFramebuffer::new(
+                        msaa_settings.sample_count,
+                        &gpu_device,
+                        &swap_chain_desc,
+                    )),
+                }
+            }
+        };
         let depth_buffer = {
-            let texture = DepthBufferResources::create_texture(&gpu_device, &swap_chain_desc);
+            let texture = DepthBufferResources::create_texture(&gpu_device, &swap_chain_desc, msaa_settings.sample_count);
 
             let bind_group_layout =
                 gpu_device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -143,7 +157,7 @@ impl MainRenderPassPlugin {
                             binding: 0,
                             visibility: wgpu::ShaderStage::FRAGMENT,
                             ty: wgpu::BindingType::Texture {
-                                multisampled: false,
+                                multisampled: msaa_settings.sample_count.get() > 1u32,
                                 view_dimension: wgpu::TextureViewDimension::D2,
                                 sample_type: wgpu::TextureSampleType::Float { filterable: false },
                             },
@@ -198,7 +212,6 @@ impl MainRenderPassPlugin {
                     }),
                 )
             };
-            deps::tracing::info!("we're here");
 
             let shader = shaders_assets.get(&shader_handle).unwrap();
             MainRenderPass {
@@ -222,7 +235,7 @@ impl MainRenderPassPlugin {
                     fragment: Some(wgpu::FragmentState {
                         module: &shader,
                         entry_point: "fs_main",
-                        targets: &[swap_chain_format.0.into()],
+                        targets: &[swap_chain_desc.format.into()],
                     }),
                     primitive: wgpu::PrimitiveState {
                         front_face: wgpu::FrontFace::Ccw,
@@ -237,7 +250,10 @@ impl MainRenderPassPlugin {
                         stencil: wgpu::StencilState::default(),
                         bias: wgpu::DepthBiasState::default(),
                     }),
-                    multisample: wgpu::MultisampleState::default(),
+                    multisample: wgpu::MultisampleState {
+                        count: dbg!(msaa_settings.sample_count.into()),
+                        ..wgpu::MultisampleState::default()
+                    },
                 }),
                 /* clear_color: wgpu::Color {
                     a: 1.,
@@ -246,13 +262,13 @@ impl MainRenderPassPlugin {
                     b: 0.35,
                 },*/
                 clear_color: wgpu::Color::BLACK,
-
             }
         };
         commands.insert_resource(main_pass);
         commands.insert_resource(active_camera_resources);
         commands.insert_resource(active_light_resources);
         commands.insert_resource(depth_buffer);
+        commands.insert_resource(msaa_resources);
     }
 
     #[allow(clippy::too_many_arguments, unused_parens)]
@@ -263,24 +279,38 @@ impl MainRenderPassPlugin {
         active_camera_resources: Res<ActiveCameraResources>,
         active_light_resources: Res<ActiveLightResources>,
         depth_buffer_resources: Res<DepthBufferResources>,
-        // models: Query<(&Model)>,
+        msaa_resources: Res<msaa::MSAAResources>, // models: Query<(&Model)>,
     ) {
         let swapchain_frame = active_render_context.swapchain_frame.take().unwrap();
         {
+            let color_attachments = {
+                let ops = wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(main_pass.clear_color),
+                    store: true,
+                };
+                [
+                    if let Some(msaa_framebuffer) = &msaa_resources.frame_buffer {
+                        wgpu::RenderPassColorAttachment {
+                            view: &msaa_framebuffer.view,
+                            ops,
+                            resolve_target: Some(&swapchain_frame.output.view),
+                        }
+                    } else {
+                        wgpu::RenderPassColorAttachment {
+                            view: &swapchain_frame.output.view,
+                            ops,
+                            resolve_target: None,
+                        }
+                    },
+                ]
+            };
             let mut render_pass = active_render_context
                 .cmd_encoder
                 .as_mut()
                 .unwrap()
                 .begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("Main pass"),
-                    color_attachments: &[wgpu::RenderPassColorAttachment {
-                        view: &swapchain_frame.output.view,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(main_pass.clear_color),
-                            store: true,
-                        },
-                        resolve_target: None,
-                    }],
+                    color_attachments: &color_attachments,
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &depth_buffer_resources.texture.view,
                         depth_ops: Some(wgpu::Operations {

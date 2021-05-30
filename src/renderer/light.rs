@@ -190,9 +190,9 @@ pub struct SpotLights {
 #[repr(C, packed(16))]
 #[derive(Debug, Copy, Default, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct SpotLightUniform {
-    pub position: math::Vec4,
-    pub direction: math::Vec4,
-    pub color: math::Vec4,
+    pub position: [f32; 4],
+    pub direction: [f32; 4],
+    pub color: [f32; 4],
     pub radius: f32,
     pub range: f32,
     pub umbra_angle: f32,
@@ -260,13 +260,18 @@ pub mod systems {
                     spot_lights[spot_light_count] = SpotLightUniform {
                         umbra_angle: *umbra_angle,
                         penumbra_angle: *penumbra_angle,
-                        color: *color,
+                        color: color.to_array(),
                         radius: *radius,
                         range: *range,
-                        position: ((xform.translation - cam_xform.translation).as_f32(), 1.0)
-                            .into(),
+                        position: math::DVec4::from((
+                            (xform.translation - cam_xform.translation),
+                            1.0,
+                        ))
+                        .as_f32()
+                        .into(),
                         direction: math::DVec4::from((xform.rotation * math::DVec3::Z, 0.0))
-                            .as_f32(),
+                            .as_f32()
+                            .into(),
                     };
                     spot_light_count += 1;
                 }

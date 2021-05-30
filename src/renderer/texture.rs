@@ -134,6 +134,7 @@ impl DepthBufferResources {
     pub fn create_texture(
         gpu_device: &wgpu::Device,
         swap_chain_desc: &wgpu::SwapChainDescriptor,
+        sample_count: std::num::NonZeroU32,
     ) -> Texture {
         let size = wgpu::Extent3d {
             width: swap_chain_desc.width,
@@ -144,7 +145,7 @@ impl DepthBufferResources {
             label: Some("Depth Buffer"),
             size,
             mip_level_count: 1,
-            sample_count: 1,
+            sample_count: sample_count.get(),
             dimension: wgpu::TextureDimension::D2,
             format: DepthBufferResources::DEPTH_FORMAT,
             usage: wgpu::TextureUsage::RENDER_ATTACHMENT | wgpu::TextureUsage::SAMPLED,
