@@ -44,8 +44,8 @@ use renderer::{
     egui::{EguiCommandContext, EguiPlugin},
     light::{Light, LightBundle},
     model::{AddMeshes, Model, ModelVertex},
-    render_pass::MainRenderPassPlugin,
     msaa::MSAASettings,
+    render_pass::MainRenderPassPlugin,
     DrawingSurfaceSize, RendererPlugin, SurfaceResizeEvent,
 };
 use transform::{GlobalTransform, Parent, Transform, TransformPlugin};
@@ -83,7 +83,9 @@ fn main() -> anyhow::Result<()> {
         .with_plugin(AssetsPlugin)
         .with_plugin(TransformPlugin)
         .with_plugin(RendererPlugin)
-        .with_resource(MSAASettings{sample_count: std::num::NonZeroU32::new(2).unwrap()})
+        .with_resource(MSAASettings {
+            sample_count: std::num::NonZeroU32::new(2).unwrap(),
+        })
         .with_plugin(MainRenderPassPlugin)
         .with_plugin(EguiPlugin)
         .with_plugin(GltfPlugin)
@@ -118,52 +120,125 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
         ))
         .id()
         .into();
-    let mesh_ref = meshes.add_mesh(
-        "diamonds",
+    let cube_mesh = meshes.add_mesh(
+        "cube",
         &[
+            // front
             ModelVertex {
-                position: [0., 0.5, 0.1].into(),
+                position: [-0.5, 0.5, 0.5].into(),
                 normal: math::Vec3::Z,
             },
             ModelVertex {
-                position: [-0.5, 0., 0.1].into(),
+                position: [0.5, 0.5, 0.5].into(),
                 normal: math::Vec3::Z,
             },
             ModelVertex {
-                position: [0., -0.5, 0.1].into(),
+                position: [0.5, -0.5, 0.5].into(),
                 normal: math::Vec3::Z,
             },
             ModelVertex {
-                position: [0.5, 0., 0.1].into(),
+                position: [-0.5, -0.5, 0.5].into(),
                 normal: math::Vec3::Z,
             },
+            // back
             ModelVertex {
-                position: [0., 0.5, -0.1].into(),
+                position: [-0.5, 0.5, -0.5].into(),
                 normal: -math::Vec3::Z,
             },
             ModelVertex {
-                position: [-0.5, 0., -0.1].into(),
+                position: [0.5, 0.5, -0.5].into(),
                 normal: -math::Vec3::Z,
             },
             ModelVertex {
-                position: [0., -0.5, -0.1].into(),
+                position: [0.5, -0.5, -0.5].into(),
                 normal: -math::Vec3::Z,
             },
             ModelVertex {
-                position: [0.5, 0., -0.1].into(),
+                position: [-0.5, -0.5, -0.5].into(),
                 normal: -math::Vec3::Z,
+            },
+            // top
+            ModelVertex {
+                position: [-0.5, 0.5, -0.5].into(),
+                normal: math::Vec3::Y,
+            },
+            ModelVertex {
+                position: [0.5, 0.5, -0.5].into(),
+                normal: math::Vec3::Y,
+            },
+            ModelVertex {
+                position: [0.5, 0.5, 0.5].into(),
+                normal: math::Vec3::Y,
+            },
+            ModelVertex {
+                position: [-0.5, 0.5, 0.5].into(),
+                normal: math::Vec3::Y,
+            },
+            // bottom
+            ModelVertex {
+                position: [-0.5, -0.5, -0.5].into(),
+                normal: -math::Vec3::Y,
+            },
+            ModelVertex {
+                position: [0.5, -0.5, -0.5].into(),
+                normal: -math::Vec3::Y,
+            },
+            ModelVertex {
+                position: [0.5, -0.5, 0.5].into(),
+                normal: -math::Vec3::Y,
+            },
+            ModelVertex {
+                position: [-0.5, -0.5, 0.5].into(),
+                normal: -math::Vec3::Y,
+            },
+            // right
+            ModelVertex {
+                position: [0.5, 0.5, 0.5].into(),
+                normal: math::Vec3::X,
+            },
+            ModelVertex {
+                position: [0.5, 0.5, -0.5].into(),
+                normal: math::Vec3::X,
+            },
+            ModelVertex {
+                position: [0.5, -0.5, -0.5].into(),
+                normal: math::Vec3::X,
+            },
+            ModelVertex {
+                position: [0.5, -0.5, 0.5].into(),
+                normal: math::Vec3::X,
+            },
+            //left
+            ModelVertex {
+                position: [-0.5, 0.5, 0.5].into(),
+                normal: -math::Vec3::X,
+            },
+            ModelVertex {
+                position: [-0.5, 0.5, -0.5].into(),
+                normal: -math::Vec3::X,
+            },
+            ModelVertex {
+                position: [-0.5, -0.5, -0.5].into(),
+                normal: -math::Vec3::X,
+            },
+            ModelVertex {
+                position: [-0.5, -0.5, 0.5].into(),
+                normal: -math::Vec3::X,
             },
         ][..],
         // Some(Indices::U32(&[0, 1, 2, 2, 3, 0])),
         Some(&[
-            0, 1, 3, 1, 2, 3, // front
-            7, 5, 4, 7, 6, 5, // back
-            0, 3, 4, 3, 7, 4, // top right
-            0, 4, 1, 4, 5, 1, // top left
-            2, 6, 7, 7, 3, 2, // bottom right
-            2, 1, 5, 5, 6, 2, // bottom right
+            0, 3, 2, 0, 2, 1, // front
+            4, 5, 6, 4, 6, 7, // back
+            8, 11, 10, 8, 10, 9, // top
+            12, 13, 14, 12, 14, 15, // bottom
+            16, 19, 18, 16, 18, 17, // right
+            20, 21, 22, 20, 22, 23, // left
         ]),
     );
+    // clone reference to move it since we'll be
+    // needing the cube later on
+    let mesh_ref = cube_mesh.clone();
     commands.spawn_batch(
         (-50..50)
             .into_iter()
@@ -185,7 +260,8 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
                                     Transform {
                                         translation: INITIAL_TRANSLATION
                                             + [row as f64, column as f64, depth as f64].into(),
-                                        ..Default::default()
+                                        scale: [1., 1., 0.1].into(),
+                                        rotation: math::DQuat::from_rotation_z(90.),
                                     },
                                     GlobalTransform::default(),
                                     Model {
@@ -226,52 +302,6 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
         ))
         .id();
     commands.insert_resource(ActiveCamera(camera.clone()));
-    let light_preview_mesh = meshes.add_mesh(
-        "cube",
-        &[
-            ModelVertex {
-                position: [0., 0.5, 0.5].into(),
-                normal: math::Vec3::Z,
-            },
-            ModelVertex {
-                position: [-0.5, 0., 0.5].into(),
-                normal: math::Vec3::Z,
-            },
-            ModelVertex {
-                position: [0., -0.5, 0.5].into(),
-                normal: math::Vec3::Z,
-            },
-            ModelVertex {
-                position: [0.5, 0., 0.5].into(),
-                normal: math::Vec3::Z,
-            },
-            ModelVertex {
-                position: [0., 0.5, -0.5].into(),
-                normal: -math::Vec3::Z,
-            },
-            ModelVertex {
-                position: [-0.5, 0., -0.5].into(),
-                normal: -math::Vec3::Z,
-            },
-            ModelVertex {
-                position: [0., -0.5, -0.5].into(),
-                normal: -math::Vec3::Z,
-            },
-            ModelVertex {
-                position: [0.5, 0., -0.5].into(),
-                normal: -math::Vec3::Z,
-            },
-        ][..],
-        // Some(Indices::U32(&[0, 1, 2, 2, 3, 0])),
-        Some(&[
-            0, 1, 3, 1, 2, 3, // front
-            7, 5, 4, 7, 6, 5, // back
-            0, 3, 4, 3, 7, 4, // top right
-            0, 4, 1, 4, 5, 1, // top left
-            2, 6, 7, 7, 3, 2, // bottom right
-            2, 1, 5, 5, 6, 2, // bottom right
-        ]),
-    );
     /*
      *commands
      *    .spawn_bundle(LightBundle::new(
@@ -285,7 +315,7 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
      *    .insert_bundle((
      *        Model {
      *            visible: true,
-     *            mesh_ref: light_preview_mesh.clone(),
+     *            mesh_ref: cube_mesh.clone(),
      *        },
      *        LightRotationMark,
      *    ));
@@ -302,7 +332,7 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
      *    .insert_bundle((
      *        Model {
      *            visible: true,
-     *            mesh_ref: light_preview_mesh.clone(),
+     *            mesh_ref: cube_mesh.clone(),
      *        },
      *        LightRotationMark,
      *    ));
@@ -310,7 +340,7 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
     commands
         .spawn_bundle(LightBundle::new(
             Light::Omni {
-                color: math::Vec4::ONE,
+                color: math::Vec4::ONE * 0.75,
                 radius: 10.,
                 range: 30.,
             },
@@ -322,7 +352,7 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
         .insert_bundle((
             Model {
                 visible: true,
-                mesh_ref: light_preview_mesh.clone(),
+                mesh_ref: cube_mesh.clone(),
             },
             LightRotationMark,
             parent,
@@ -330,7 +360,7 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
     commands
         .spawn_bundle(LightBundle::new(
             Light::Spot {
-                color: math::Vec4::ONE,
+                color: math::Vec4::ONE * 0.75,
                 radius: 0.1,
                 range: 20.,
                 umbra_angle: std::f32::consts::PI / 3., // 60 degrees
@@ -449,7 +479,12 @@ fn move_camera_system(
     let cam_rotation = camera_xform.rotation;
     camera_xform.translation += cam_rotation * linear_vel;
 
-    let rotator = math::DQuat::from_euler(math::EulerRot::YXZ, angular_vel.y, angular_vel.x, angular_vel.z);
+    let rotator = math::DQuat::from_euler(
+        math::EulerRot::YXZ,
+        angular_vel.y,
+        angular_vel.x,
+        angular_vel.z,
+    );
     camera_xform.rotation *= rotator;
     // deps::tracing::info!("resulting xform: {:?}", camera_xform);
 }
@@ -461,7 +496,7 @@ fn rotate_diamonds_system(
     let rotator =
         math::DQuat::from_rotation_y((45. * (1. / math::DEGREE_TO_RADIAN_RATIO)) * delta_t.0);
     triangle_xforms.for_each_mut(move |mut xform| {
-        xform.rotation *= rotator;
+        xform.rotation = rotator * xform.rotation;
     });
 }
 

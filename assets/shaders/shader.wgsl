@@ -196,7 +196,7 @@ fn fs_main(in: VertexOutput) -> [[location(0)]] vec4<f32> {
         var light_color: vec3<f32> = light.color.rgb;
 
         // distance attenuation
-        var attenuator: f32 = light.range / max(light.radius, distance_to_light);
+        var attenuator: f32 = light.range / (2.0 * max(light.radius, distance_to_light));
         attenuator = attenuator * attenuator;
 
         // light cutoff
@@ -245,7 +245,7 @@ fn fs_main(in: VertexOutput) -> [[location(0)]] vec4<f32> {
 
         // FIXME: this attenuator's too bright
         // distance attenuation
-        var attenuator: f32 = light.range / max(light.radius, distance_to_light);
+        var attenuator: f32 = light.range / (2.0 * max(light.radius, distance_to_light));
         attenuator = attenuator * attenuator;
 
         // light cutoff
