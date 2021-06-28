@@ -1,9 +1,8 @@
-use deps::{
-    bevy::ecs::{self as bevy_ecs, prelude::*, system::SystemParam},
-    image::{self, GenericImageView},
-    smartstring::alias::String,
-    wgpu,
-};
+use deps::*;
+
+use bevy::ecs::{self as bevy_ecs, prelude::*, system::SystemParam};
+use image::{self, GenericImageView};
+use smartstring::alias::String;
 
 use crate::asset::{Asset, AssetHandle, AssetStorage};
 
@@ -128,6 +127,7 @@ pub struct DepthBufferResources {
     pub bind_group_layout: wgpu::BindGroupLayout,
     pub bind_group: wgpu::BindGroup,
 }
+
 impl DepthBufferResources {
     pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 

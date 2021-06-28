@@ -1,17 +1,16 @@
-use std::ops::{Deref, DerefMut};
+use deps::*;
 
-use deps::{
-    anyhow::Error,
-    bevy::ecs::{
-        self as bevy_ecs,
-        prelude::{IntoSystem, *},
-        schedule::{ShouldRun, StageLabel},
-    },
-    futures_lite::future::block_on,
-    tracing::{error, trace_span},
-    wgpu,
-    winit::window::Window,
+use anyhow::Error;
+use bevy::ecs::{
+    self as bevy_ecs,
+    prelude::{IntoSystem, *},
+    schedule::{ShouldRun, StageLabel},
 };
+use futures_lite::future::block_on;
+use tracing::{error, trace_span};
+use winit::window::Window;
+
+use std::ops::{Deref, DerefMut};
 
 use crate::{
     asset::AssetStorage,
@@ -30,7 +29,8 @@ pub mod camera;
 pub mod egui;
 pub mod instances;
 pub mod light;
-pub mod model;
+pub mod material;
+pub mod mesh;
 pub mod msaa;
 pub mod render_pass;
 pub mod texture;

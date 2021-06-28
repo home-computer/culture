@@ -7,24 +7,20 @@
 #[allow(clippy::single_component_path_imports)]
 use dylink;
 
-use deps::{
-    anyhow,
-    bevy::ecs::{
-        self as bevy_ecs,
-        component::Component,
-        prelude::*,
-        schedule::{ReportExecutionOrderAmbiguities, RunOnce, SystemDescriptor},
-    },
-    egui,
-    parking_lot::RwLock,
-    smartstring::alias::String,
-    tracing::subscriber::set_global_default as set_global_default_tracing_subscriber,
-    tracing_subscriber::{fmt, EnvFilter},
-    winit::{
-        event::{self as winint_event},
-        event_loop,
-        window::{self, WindowId},
-    },
+use bevy::ecs::{
+    self as bevy_ecs,
+    component::Component,
+    prelude::*,
+    schedule::{ReportExecutionOrderAmbiguities, RunOnce, SystemDescriptor},
+};
+use deps::*;
+use parking_lot::RwLock;
+use smartstring::alias::String;
+use tracing::subscriber::set_global_default as set_global_default_tracing_subscriber;
+use tracing_subscriber::{fmt, EnvFilter};
+use winit::{
+    event as winint_event, event_loop,
+    window::{self, WindowId},
 };
 
 use core::f64;
@@ -42,8 +38,10 @@ use event::{EventReader, Events};
 use renderer::{
     camera::{ActiveCamera, CameraBundle, CameraProjection},
     egui::{EguiCommandContext, EguiPlugin},
+    instances::Model,
     light::{Light, LightBundle},
-    model::{AddMeshes, Model, ModelVertex},
+    material::DefaultMaterial,
+    mesh::{AddMeshes, MeshVertex},
     msaa::MSAASettings,
     render_pass::MainRenderPassPlugin,
     DrawingSurfaceSize, RendererPlugin, SurfaceResizeEvent,
@@ -57,8 +55,121 @@ pub mod math;
 pub mod renderer;
 pub mod transform;
 
-const INITIAL_TRANSLATION: math::DVec3 = math::const_dvec3!([0., 0., 0.]);
-// const INITIAL_TRANSLATION: math::DVec3 = math::const_dvec3!([1000000., 1000000., 1000000.]);
+//const INITIAL_TRANSLATION: math::DVec3 = math::const_dvec3!([0., 0., 0.]);
+const INITIAL_TRANSLATION: math::DVec3 = math::const_dvec3!([1000000., 1000000., 1000000.]);
+const CUBE_VERTICIES: [MeshVertex; 24] = [
+    // front
+    MeshVertex {
+        position: math::const_vec3!([-0.5, 0.5, 0.5]),
+        normal: math::Vec3::Z,
+    },
+    MeshVertex {
+        position: math::const_vec3!([0.5, 0.5, 0.5]),
+        normal: math::Vec3::Z,
+    },
+    MeshVertex {
+        position: math::const_vec3!([0.5, -0.5, 0.5]),
+        normal: math::Vec3::Z,
+    },
+    MeshVertex {
+        position: math::const_vec3!([-0.5, -0.5, 0.5]),
+        normal: math::Vec3::Z,
+    },
+    // back
+    MeshVertex {
+        position: math::const_vec3!([-0.5, 0.5, -0.5]),
+        normal: math::const_vec3!([0., 0., -1.]),
+    },
+    MeshVertex {
+        position: math::const_vec3!([0.5, 0.5, -0.5]),
+        normal: math::const_vec3!([0., 0., -1.]),
+    },
+    MeshVertex {
+        position: math::const_vec3!([0.5, -0.5, -0.5]),
+        normal: math::const_vec3!([0., 0., -1.]),
+    },
+    MeshVertex {
+        position: math::const_vec3!([-0.5, -0.5, -0.5]),
+        normal: math::const_vec3!([0., 0., -1.]),
+    },
+    // top
+    MeshVertex {
+        position: math::const_vec3!([-0.5, 0.5, -0.5]),
+        normal: math::Vec3::Y,
+    },
+    MeshVertex {
+        position: math::const_vec3!([0.5, 0.5, -0.5]),
+        normal: math::Vec3::Y,
+    },
+    MeshVertex {
+        position: math::const_vec3!([0.5, 0.5, 0.5]),
+        normal: math::Vec3::Y,
+    },
+    MeshVertex {
+        position: math::const_vec3!([-0.5, 0.5, 0.5]),
+        normal: math::Vec3::Y,
+    },
+    // bottom
+    MeshVertex {
+        position: math::const_vec3!([-0.5, -0.5, -0.5]),
+        normal: math::const_vec3!([0., -1., 0.,]),
+    },
+    MeshVertex {
+        position: math::const_vec3!([0.5, -0.5, -0.5]),
+        normal: math::const_vec3!([0., -1., 0.,]),
+    },
+    MeshVertex {
+        position: math::const_vec3!([0.5, -0.5, 0.5]),
+        normal: math::const_vec3!([0., -1., 0.,]),
+    },
+    MeshVertex {
+        position: math::const_vec3!([-0.5, -0.5, 0.5]),
+        normal: math::const_vec3!([0., -1., 0.,]),
+    },
+    // right
+    MeshVertex {
+        position: math::const_vec3!([0.5, 0.5, 0.5]),
+        normal: math::Vec3::X,
+    },
+    MeshVertex {
+        position: math::const_vec3!([0.5, 0.5, -0.5]),
+        normal: math::Vec3::X,
+    },
+    MeshVertex {
+        position: math::const_vec3!([0.5, -0.5, -0.5]),
+        normal: math::Vec3::X,
+    },
+    MeshVertex {
+        position: math::const_vec3!([0.5, -0.5, 0.5]),
+        normal: math::Vec3::X,
+    },
+    //left
+    MeshVertex {
+        position: math::const_vec3!([-0.5, 0.5, 0.5]),
+        normal: math::const_vec3!([-1., 0., 0.,]),
+    },
+    MeshVertex {
+        position: math::const_vec3!([-0.5, 0.5, -0.5]),
+        normal: math::const_vec3!([-1., 0., 0.,]),
+    },
+    MeshVertex {
+        position: math::const_vec3!([-0.5, -0.5, -0.5]),
+        normal: math::const_vec3!([-1., 0., 0.,]),
+    },
+    MeshVertex {
+        position: math::const_vec3!([-0.5, -0.5, 0.5]),
+        normal: math::const_vec3!([-1., 0., 0.,]),
+    },
+];
+#[rustfmt::skip]
+const CUBE_INDICES: [u16; 36] = [
+    0, 3, 2, 0, 2, 1, // front
+    4, 5, 6, 4, 6, 7, // back
+    8, 11, 10, 8, 10, 9, // top
+    12, 13, 14, 12, 14, 15, // bottom
+    16, 19, 18, 16, 18, 17, // right
+    20, 21, 22, 20, 22, 23, // left
+];
 
 fn main() -> anyhow::Result<()> {
     let subscriber = fmt()
@@ -108,7 +219,11 @@ fn main() -> anyhow::Result<()> {
 pub struct RotationMark;
 pub struct LightRotationMark;
 
-fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
+fn add_shit_to_draw(
+    mut commands: Commands,
+    mut meshes: AddMeshes,
+    default_mtr: Res<DefaultMaterial>,
+) {
     let parent: Parent = commands
         .spawn_bundle((
             GlobalTransform::default(),
@@ -122,135 +237,29 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
         .into();
     let cube_mesh = meshes.add_mesh(
         "cube",
-        &[
-            // front
-            ModelVertex {
-                position: [-0.5, 0.5, 0.5].into(),
-                normal: math::Vec3::Z,
-            },
-            ModelVertex {
-                position: [0.5, 0.5, 0.5].into(),
-                normal: math::Vec3::Z,
-            },
-            ModelVertex {
-                position: [0.5, -0.5, 0.5].into(),
-                normal: math::Vec3::Z,
-            },
-            ModelVertex {
-                position: [-0.5, -0.5, 0.5].into(),
-                normal: math::Vec3::Z,
-            },
-            // back
-            ModelVertex {
-                position: [-0.5, 0.5, -0.5].into(),
-                normal: -math::Vec3::Z,
-            },
-            ModelVertex {
-                position: [0.5, 0.5, -0.5].into(),
-                normal: -math::Vec3::Z,
-            },
-            ModelVertex {
-                position: [0.5, -0.5, -0.5].into(),
-                normal: -math::Vec3::Z,
-            },
-            ModelVertex {
-                position: [-0.5, -0.5, -0.5].into(),
-                normal: -math::Vec3::Z,
-            },
-            // top
-            ModelVertex {
-                position: [-0.5, 0.5, -0.5].into(),
-                normal: math::Vec3::Y,
-            },
-            ModelVertex {
-                position: [0.5, 0.5, -0.5].into(),
-                normal: math::Vec3::Y,
-            },
-            ModelVertex {
-                position: [0.5, 0.5, 0.5].into(),
-                normal: math::Vec3::Y,
-            },
-            ModelVertex {
-                position: [-0.5, 0.5, 0.5].into(),
-                normal: math::Vec3::Y,
-            },
-            // bottom
-            ModelVertex {
-                position: [-0.5, -0.5, -0.5].into(),
-                normal: -math::Vec3::Y,
-            },
-            ModelVertex {
-                position: [0.5, -0.5, -0.5].into(),
-                normal: -math::Vec3::Y,
-            },
-            ModelVertex {
-                position: [0.5, -0.5, 0.5].into(),
-                normal: -math::Vec3::Y,
-            },
-            ModelVertex {
-                position: [-0.5, -0.5, 0.5].into(),
-                normal: -math::Vec3::Y,
-            },
-            // right
-            ModelVertex {
-                position: [0.5, 0.5, 0.5].into(),
-                normal: math::Vec3::X,
-            },
-            ModelVertex {
-                position: [0.5, 0.5, -0.5].into(),
-                normal: math::Vec3::X,
-            },
-            ModelVertex {
-                position: [0.5, -0.5, -0.5].into(),
-                normal: math::Vec3::X,
-            },
-            ModelVertex {
-                position: [0.5, -0.5, 0.5].into(),
-                normal: math::Vec3::X,
-            },
-            //left
-            ModelVertex {
-                position: [-0.5, 0.5, 0.5].into(),
-                normal: -math::Vec3::X,
-            },
-            ModelVertex {
-                position: [-0.5, 0.5, -0.5].into(),
-                normal: -math::Vec3::X,
-            },
-            ModelVertex {
-                position: [-0.5, -0.5, -0.5].into(),
-                normal: -math::Vec3::X,
-            },
-            ModelVertex {
-                position: [-0.5, -0.5, 0.5].into(),
-                normal: -math::Vec3::X,
-            },
-        ][..],
+        &CUBE_VERTICIES[..],
         // Some(Indices::U32(&[0, 1, 2, 2, 3, 0])),
-        Some(&[
-            0, 3, 2, 0, 2, 1, // front
-            4, 5, 6, 4, 6, 7, // back
-            8, 11, 10, 8, 10, 9, // top
-            12, 13, 14, 12, 14, 15, // bottom
-            16, 19, 18, 16, 18, 17, // right
-            20, 21, 22, 20, 22, 23, // left
-        ]),
+        Some(&CUBE_INDICES[..]),
     );
     // clone reference to move it since we'll be
     // needing the cube later on
-    let mesh_ref = cube_mesh.clone();
+    let cube_model = Model {
+        visible: true,
+        mesh_ref: cube_mesh.clone(),
+        mtr_ref: default_mtr.0.clone(),
+    };
     commands.spawn_batch(
         (-50..50)
             .into_iter()
             .filter(|n| n % 5 == 0 && *n != 0)
             .flat_map(move |row| {
-                let mesh_ref = mesh_ref.clone();
+                let cube_model = cube_model.clone();
                 let parent = parent;
                 (-25..25)
                     .into_iter()
                     .filter(|n| n % 5 == 0 && *n != 0)
                     .flat_map(move |column| {
-                        let mesh_ref = mesh_ref.clone();
+                        let cube_model = cube_model.clone();
                         let parent = parent;
                         (-50..50)
                             .into_iter()
@@ -258,16 +267,13 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
                             .map(move |depth| {
                                 (
                                     Transform {
-                                        translation: INITIAL_TRANSLATION
-                                            + [row as f64, column as f64, depth as f64].into(),
+                                        translation: [row as f64, column as f64, depth as f64]
+                                            .into(),
                                         scale: [1., 1., 0.1].into(),
                                         rotation: math::DQuat::from_rotation_z(90.),
                                     },
                                     GlobalTransform::default(),
-                                    Model {
-                                        visible: true,
-                                        mesh_ref: mesh_ref.clone(),
-                                    },
+                                    cube_model.clone(),
                                     RotationMark,
                                     parent,
                                 )
@@ -302,23 +308,30 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
         ))
         .id();
     commands.insert_resource(ActiveCamera(camera.clone()));
+    commands
+        .spawn_bundle(LightBundle::new(
+            Light::Directional {
+                color: math::Vec4::ONE,
+            },
+            Transform {
+                ..Default::default()
+            },
+        ))
+        .insert(Model {
+            visible: true,
+            mesh_ref: cube_mesh.clone(),
+            mtr_ref: default_mtr.0.clone(),
+        });
     /*
-     *commands
-     *    .spawn_bundle(LightBundle::new(
-     *        Light::Directional {
-     *            color: math::Vec4::ONE,
-     *        },
-     *        Transform {
-     *            ..Default::default()
-     *        },
-     *    ))
-     *    .insert_bundle((
-     *        Model {
-     *            visible: true,
-     *            mesh_ref: cube_mesh.clone(),
-     *        },
-     *        LightRotationMark,
-     *    ));
+     *.insert_bundle((
+     *    Model {
+     *        visible: true,
+     *        mesh_ref: cube_mesh.clone(),
+     *    },
+     *    LightRotationMark,
+     *));
+     */
+    /*
      *commands
      *    .spawn_bundle(LightBundle::new(
      *        Light::Directional {
@@ -353,6 +366,7 @@ fn add_shit_to_draw(mut commands: Commands, mut meshes: AddMeshes) {
             Model {
                 visible: true,
                 mesh_ref: cube_mesh.clone(),
+                mtr_ref: default_mtr.0.clone(),
             },
             LightRotationMark,
             parent,

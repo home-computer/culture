@@ -1,16 +1,19 @@
-use deps::{bevy::ecs::prelude::*, bytemuck, wgpu};
+use deps::*;
 
-use std::collections::HashMap;
+use bevy::ecs::{self as bevy_ecs, prelude::*};
+
+use std::{collections::HashMap, ops::Range};
 
 use crate::{
-    asset::{AssetHandle, AssetId, AssetStorage},
-    math::{self,DMat4, Mat4},
-    transform::GlobalTransform,
+    asset::{AssetHandle, AssetId},
+    math::{self, DMat4, Mat4},
+    transform::{GlobalTransform, Transform},
 };
 
 use super::{
     camera::{ActiveCamera, CameraProjection},
-    model::{Mesh, Model},
+    material::Material,
+    mesh::Mesh,
 };
 
 #[repr(C)]
@@ -71,15 +74,12 @@ impl InstanceRaw {
 
 pub struct InstancedMesh {
     pub mesh: Mesh,
-    pub instance_buffer_desc: wgpu::BufferDescriptor<'static>,
-    pub instance_buffer: wgpu::Buffer,
-    pub instance_count: usize,
 }
 
 #[derive(Clone)]
 pub struct InstancedMeshRef {
     pub mesh_id: AssetId,
-    pub instance_id: usize,
+    pub instance_id: u32,
 }
 
 impl InstancedMeshRef {
@@ -91,161 +91,176 @@ impl InstancedMeshRef {
     }
 }
 
+pub struct InstancedMaterial {
+    pub material: Material,
+    pub mesh_id_to_range: HashMap<AssetId, Range<u32>>,
+}
+impl InstancedMaterial {
+    pub fn new(material: Material) -> Self {
+        Self {
+            material,
+            mesh_id_to_range: Default::default(),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct InstancedMaterialRef {
+    pub material_id: AssetId,
+    pub instance_id: u32,
+}
+
+impl InstancedMaterialRef {
+    pub fn new(mesh_handle: AssetHandle<InstancedMaterial>) -> Self {
+        Self {
+            instance_id: 0,
+            material_id: mesh_handle.id,
+        }
+    }
+}
+
+#[derive(Bundle)]
+pub struct VisibleBundle {
+    model: Model,
+    transform: Transform,
+    global_transform: GlobalTransform,
+}
+
+impl VisibleBundle {
+    pub fn new(
+        mesh_ref: InstancedMeshRef,
+        mtr_ref: InstancedMaterialRef,
+        transform: Transform,
+    ) -> VisibleBundle {
+        VisibleBundle {
+            model: Model {
+                mesh_ref,
+                mtr_ref,
+                visible: true,
+            },
+            global_transform: transform.clone().into(),
+            transform,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Model {
+    pub visible: bool,
+    pub mesh_ref: InstancedMeshRef,
+    pub mtr_ref: InstancedMaterialRef,
+}
+
+pub struct InstancingResources {
+    pub instance_buffer_desc: wgpu::BufferDescriptor<'static>,
+    pub instance_buffer: wgpu::Buffer,
+    pub instance_count: usize,
+}
+
 pub mod systems {
+    use std::collections::HashSet;
+
+    use crate::asset::AssetStorage;
 
     use super::*;
+
+    // pub struct UpdateInstanceBuffersState {}
+    // TODO: optimize me
     pub fn update_instance_buffers(
+        // mut state: UpdateInstanceBuffersState,
         cmd_queue: Res<wgpu::Queue>,
         gpu_device: Res<wgpu::Device>,
-        mut visual_entts: Query<(
-            &mut Model,
-            &GlobalTransform,
-            ChangeTrackers<GlobalTransform>,
-        )>,
-        mut meshes: ResMut<AssetStorage<InstancedMesh>>,
-    ) {
-        let mesh_buckets = visual_entts
-            .iter_mut()
-            // filter out the hidden items
-            .filter(|(m, ..)| m.visible)
-            // map the entts into buckets based upon the models they reference
-            .fold(HashMap::new(), |mut map, (mesh, xform, is_dirty)| {
-                let (vec, is_dirty_total) = map
-                    .entry(mesh.mesh_ref.mesh_id.clone())
-                    .or_insert((vec![], false));
-                vec.push((mesh, xform));
-                *is_dirty_total = *is_dirty_total || is_dirty.is_added() || is_dirty.is_changed();
-                map
-            });
-        // .inspect(|it| {})
-        deps::tracing::trace!("{} meshes to be drawn", mesh_buckets.len());
-        let mut dirty_buckets = 0;
-        mesh_buckets
-            .into_iter()
-            // only update instance buffer if there are changes
-            .filter(|item| item.1 .1)
-            // update the index buffer for each model
-            .for_each(|(id, (items, ..))| {
-                dirty_buckets += 1;
-                let mesh = meshes.get_mut_from_id(&id).unwrap();
-                mesh.instance_count = items.len();
-
-                // remake the buffer if the size isn't enough
-                const INSTANCE_RAW_MEM_SIZE: usize = std::mem::size_of::<InstanceRaw>();
-                let buffer_size = mesh.instance_buffer_desc.size;
-                if buffer_size < (items.len() * INSTANCE_RAW_MEM_SIZE) as u64 {
-                    // destroy the old buffer
-                    mesh.instance_buffer.destroy();
-
-                    // if size was zero
-                    mesh.instance_buffer_desc.size = if buffer_size == wgpu::BufferAddress::MIN {
-                        // just allocate what's enough
-                        (items.len() * INSTANCE_RAW_MEM_SIZE) as u64
-                    } else {
-                        // double the size
-                        buffer_size * 2
-                    };
-                    mesh.instance_buffer = gpu_device.create_buffer(&mesh.instance_buffer_desc);
-                }
-                let data = items
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, (mut model, xform))| {
-                        // give instance id to each mesh ref
-                        model.mesh_ref.instance_id = index;
-                        InstanceRaw::from(xform)
-                    })
-                    .collect::<Vec<_>>();
-
-                cmd_queue.write_buffer(&mesh.instance_buffer, 0, bytemuck::cast_slice(&data))
-            });
-
-        deps::tracing::trace!("{} index buffers updated", dirty_buckets);
-    }
-
-    pub fn update_instance_buffers_2(
-        cmd_queue: Res<wgpu::Queue>,
-        gpu_device: Res<wgpu::Device>,
-        mut visual_entts: Query<(
-            &mut Model,
-            &GlobalTransform,
-            ChangeTrackers<GlobalTransform>,
-        )>,
-        mut meshes: ResMut<AssetStorage<InstancedMesh>>,
-        cameras: Query<(&GlobalTransform, ChangeTrackers<GlobalTransform>), With<CameraProjection>>,
+        mut visual_entts: Query<(&mut Model, &GlobalTransform)>,
+        mut instancing_resouces: ResMut<InstancingResources>,
+        mut materials: ResMut<AssetStorage<InstancedMaterial>>,
+        cameras: Query<&GlobalTransform, With<CameraProjection>>,
         active_camera: Res<ActiveCamera>,
     ) {
-        let (camera_xform, camera_changed) = cameras
+        let camera_xform = cameras
             .get(active_camera.0)
             .expect("active camera not in world");
 
-        let mesh_buckets = visual_entts
+        let mut visible_objects_count = 0;
+        let mut found_meshes = HashSet::new();
+
+        // map the entts into buckets based upon the materials/meshes they reference
+        let mut mtr_buckets = visual_entts
             .iter_mut()
             // filter out the hidden items
             .filter(|(m, ..)| m.visible)
-            // map the entts into buckets based upon the models they reference
-            .fold(HashMap::new(), |mut map, (mesh, xform, is_dirty)| {
-                let (vec, is_dirty_total) = map
-                    .entry(mesh.mesh_ref.mesh_id.clone())
-                    .or_insert((vec![], false));
-                vec.push((mesh, xform));
-                *is_dirty_total = *is_dirty_total || is_dirty.is_added() || is_dirty.is_changed();
-                map
+            .fold(HashMap::new(), |mut mtr_buckets, (model, xform)| {
+                found_meshes.insert(model.mesh_ref.mesh_id.clone());
+                // get the bucket for the specific material
+                // make a new bucket if none found
+                let mesh_buckets = mtr_buckets
+                    .entry(model.mtr_ref.material_id.clone())
+                    .or_insert(HashMap::new());
+                // get the bucket for the specific mesh under the current material
+                // make a new bucket if none found
+                let vec = mesh_buckets
+                    .entry(model.mesh_ref.mesh_id.clone())
+                    .or_insert(vec![]);
+                vec.push((model, xform));
+                visible_objects_count += 1;
+                mtr_buckets
             });
-        // .inspect(|it| {})
-        deps::tracing::trace!("{} meshes to be drawn", mesh_buckets.len());
-        let mut dirty_buckets = 0;
+
+        tracing::trace!("objects to be drawn: {}", visible_objects_count);
+        tracing::trace!("materials to be drawn: {}", mtr_buckets.len());
+        tracing::trace!("meshes to be drawn: {}", found_meshes.len());
+
+        const INSTANCE_RAW_MEM_SIZE: usize = std::mem::size_of::<InstanceRaw>();
+
+        // remake the buffer if the size isn't enough
+        let buffer_size = instancing_resouces.instance_buffer_desc.size;
+        if buffer_size < (visible_objects_count * INSTANCE_RAW_MEM_SIZE) as u64 {
+            // destroy the old buffer
+            instancing_resouces.instance_buffer.destroy();
+
+            // if size was zero
+            instancing_resouces.instance_buffer_desc.size =
+                if buffer_size == wgpu::BufferAddress::MIN {
+                    // just allocate what's enough
+                    (visible_objects_count * INSTANCE_RAW_MEM_SIZE) as u64
+                } else {
+                    // double the size
+                    buffer_size * 2
+                };
+            instancing_resouces.instance_buffer =
+                gpu_device.create_buffer(&instancing_resouces.instance_buffer_desc);
+        }
+        let mut data = Vec::with_capacity(visible_objects_count);
+
+        // in clip space, camera's located at `[0.0, 0.0, 1.0]`
+        // TODO: ahh shit
         let camera_position = camera_xform.translation + math::DVec3::Z;
-        mesh_buckets
-            .into_iter()
-            /* .inspect(|(id, ((members, _)))| {
-                deps::tracing::info!("mesh {:?} has {} members", id, members.len())
-            }) */
-            // only update instance buffer if there are changes
-            .filter(|item| item.1 .1 || camera_changed.is_changed())
-            // update the index buffer for each model
-            .for_each(|(id, (items, ..))| {
-                dirty_buckets += 1;
-                let mesh = meshes.get_mut_from_id(&id).unwrap();
-                mesh.instance_count = items.len();
 
-                // remake the buffer if the size isn't enough
-                const INSTANCE_RAW_MEM_SIZE: usize = std::mem::size_of::<InstanceRaw>();
-                let buffer_size = mesh.instance_buffer_desc.size;
-                if buffer_size < (items.len() * INSTANCE_RAW_MEM_SIZE) as u64 {
-                    // destroy the old buffer
-                    mesh.instance_buffer.destroy();
-
-                    // if size was zero
-                    mesh.instance_buffer_desc.size = if buffer_size == wgpu::BufferAddress::MIN {
-                        // just allocate what's enough
-                        (items.len() * INSTANCE_RAW_MEM_SIZE) as u64
-                    } else {
-                        // double the size
-                        buffer_size * 2
-                    };
-                    mesh.instance_buffer = gpu_device.create_buffer(&mesh.instance_buffer_desc);
+        let mut obj_index = 0u32;
+        for (mtr_id, mut mesh_buckets) in mtr_buckets.drain() {
+            let mut i_mtr = materials.get_mut_from_id(&mtr_id).unwrap();
+            i_mtr.mesh_id_to_range.clear();
+            for (mesh_id, mut items) in mesh_buckets.drain() {
+                let start_idx = obj_index;
+                for (mut model, xform) in items.drain(0..) {
+                    model.mesh_ref.instance_id = obj_index;
+                    model.mtr_ref.instance_id = obj_index;
+                    data.push(InstanceRaw {
+                        transform: DMat4::from_scale_rotation_translation(
+                            xform.scale,
+                            xform.rotation,
+                            xform.translation - camera_position,
+                        )
+                        .as_f32(),
+                    });
+                    obj_index += 1;
                 }
-                let data = items
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, (mut model, xform))| {
-                        // give instance id to each mesh ref
-                        model.mesh_ref.instance_id = index;
-                        InstanceRaw {
-                            transform: DMat4::from_scale_rotation_translation(
-                                xform.scale,
-                                xform.rotation,
-                                xform.translation - camera_position,
-                            )
-                            .as_f32(),
-                        }
-                    })
-                    .collect::<Vec<_>>();
-
-                cmd_queue.write_buffer(&mesh.instance_buffer, 0, bytemuck::cast_slice(&data))
-            });
-
-        deps::tracing::trace!("{} index buffers updated", dirty_buckets);
+                i_mtr.mesh_id_to_range.insert(mesh_id, start_idx..obj_index);
+            }
+        }
+        cmd_queue.write_buffer(
+            &instancing_resouces.instance_buffer,
+            0,
+            bytemuck::cast_slice(&data[..obj_index as usize]),
+        )
     }
 }

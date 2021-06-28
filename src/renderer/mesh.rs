@@ -1,15 +1,10 @@
-use deps::{
-    bevy::ecs::{self as bevy_ecs, prelude::*, system::SystemParam},
-    bytemuck,
-    smartstring::alias::String,
-    wgpu::{self, util::DeviceExt},
-};
+use deps::*;
 
-use crate::{
-    asset::AssetStorage,
-    math,
-    transform::{GlobalTransform, Transform},
-};
+use bevy::ecs::{self as bevy_ecs, prelude::*, system::SystemParam};
+use smartstring::alias::String;
+use wgpu::{self, util::DeviceExt};
+
+use crate::{asset::AssetStorage, math};
 
 use super::instances::{InstancedMesh, InstancedMeshRef};
 
@@ -19,7 +14,7 @@ pub trait Vertex {
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Zeroable, bytemuck::Pod, Default)]
-pub struct ModelVertex {
+pub struct MeshVertex {
     pub position: math::Vec3,
     pub normal: math::Vec3,
     // pub tangent: math::Vec3,
@@ -32,10 +27,10 @@ pub struct ModelVertex {
     bitangent: [f32; 3],
      */
 }
-impl Vertex for ModelVertex {
+impl Vertex for MeshVertex {
     fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
         wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<ModelVertex>() as wgpu::BufferAddress,
+            array_stride: std::mem::size_of::<MeshVertex>() as wgpu::BufferAddress,
             step_mode: wgpu::InputStepMode::Vertex,
             attributes: &[
                 // position
@@ -107,30 +102,6 @@ pub struct MeshIndices {
     pub first_vertex: u16,
 }
 
-#[derive(Bundle)]
-pub struct VisibleBundle {
-    model: Model,
-    transform: Transform,
-    global_transform: GlobalTransform,
-}
-impl VisibleBundle {
-    pub fn new(mesh_ref: InstancedMeshRef, transform: Transform) -> VisibleBundle {
-        VisibleBundle {
-            model: Model {
-                mesh_ref,
-                visible: true,
-            },
-            global_transform: transform.clone().into(),
-            transform,
-        }
-    }
-}
-
-pub struct Model {
-    pub visible: bool,
-    pub mesh_ref: InstancedMeshRef,
-}
-
 #[derive(SystemParam)]
 pub struct AddMeshes<'a> {
     gpu_device: Res<'a, wgpu::Device>,
@@ -141,18 +112,11 @@ impl AddMeshes<'_> {
     pub fn add_mesh(
         &mut self,
         name: impl Into<String>,
-        vertcies: &[ModelVertex],
+        vertcies: &[MeshVertex],
         // indices: Option<Indices>,
         indices: Option<&[u16]>,
     ) -> InstancedMeshRef {
         let name = name.into();
-        let instance_buffer_desc = wgpu::BufferDescriptor {
-            // label: Some(&mesh.name /* format!("{} instance buffer", name) */),
-            label: None,
-            usage: wgpu::BufferUsage::VERTEX | wgpu::BufferUsage::COPY_DST,
-            size: wgpu::BufferAddress::MIN,
-            mapped_at_creation: false,
-        };
         let indices = indices.map(|i| MeshIndices {
             index_count: i.len() as u32,
             first_vertex: i[0],
@@ -167,9 +131,6 @@ impl AddMeshes<'_> {
             // index_format: i.get_format(),
         });
         let mesh_handle = self.mesh_store.add(InstancedMesh {
-            instance_buffer: self.gpu_device.create_buffer(&instance_buffer_desc),
-            instance_buffer_desc,
-            instance_count: 0,
             mesh: Mesh {
                 vertex_buffer: self.gpu_device.create_buffer_init(
                     &wgpu::util::BufferInitDescriptor {

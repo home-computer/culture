@@ -1,16 +1,16 @@
-use std::{collections::HashMap, path};
+use deps::*;
 
-use deps::{
-    anyhow::{Error, Result},
-    bevy::ecs::{self as bevy_ecs, prelude::*, system::SystemParam},
-    gltf,
-};
+use anyhow::{Error, Result};
+use bevy::ecs::{self as bevy_ecs, prelude::*, system::SystemParam};
+
+use std::{collections::HashMap, path};
 
 use crate::{
     math,
     renderer::{
-        instances::InstancedMeshRef,
-        model::{AddMeshes, ModelVertex, VisibleBundle},
+        instances::{InstancedMeshRef, VisibleBundle},
+        material::DefaultMaterial,
+        mesh::{AddMeshes, MeshVertex},
     },
     transform::{GlobalTransform, Parent, Transform},
     AppBevy, Plugin,
@@ -52,6 +52,7 @@ pub struct LoadGltf<'a> {
     // pub commands: Commands<'a>,
     gltf_store: ResMut<'a, AssetStorage<GltfAsset>>,
     asset_master: Res<'a, AssetMaster>,
+    default_mtr: Res<'a, DefaultMaterial>,
     add_mesh: AddMeshes<'a>,
 }
 
@@ -127,7 +128,7 @@ impl LoadGltf<'_> {
                             },
                             parent,
                         ), */
-                        VisibleBundle::new(mesh_ref, xform),
+                        VisibleBundle::new(mesh_ref, self.default_mtr.0.clone(), xform),
                     )
                     .insert(parent)
                     .id()
@@ -167,7 +168,7 @@ impl LoadGltf<'_> {
         debug_assert_eq!(size_hint.0, size_hint.1.unwrap());
         debug_assert_eq!(size_hint, normal_iter.size_hint());
         for (pos, normal) in pos_iter.zip(normal_iter) {
-            vertcies.push(ModelVertex {
+            vertcies.push(MeshVertex {
                 position: pos.into(),
                 normal: normal.into(),
             });

@@ -39,6 +39,8 @@
 - [ ] Deferred rendering
 - [ ] Clustured forward rendering
 
+### Rubber duck
+
 ## dev-log
 
 ### Camra translation is ignored
@@ -71,3 +73,34 @@ Rubber duck, right.
 For some reason, the text's invisble. When making egui windows, the background and it's shadow is visible but the rest of the contents along with it's fill color is not visible. I disabled backface culling, I checked it in renderdoc (the meshes are being sent correctly), I went over the code multiple times to no avail. Maybe I should try asking for help.
 
 This issue has resolved itself after recent updates to...if I'm not mitaken, `wgpu`.
+
+### Material system
+
+#### Parameters
+
+* Render Pipelines: A compiled pipeline object that's made up of shaders. Will need a way to dynamically assemble shaders.
+* Materials: Shader inputs that vary per entity.
+* Transforms
+* Instance buffers
+* Meshes
+* Transparency
+* Render passes
+
+#### Challenges
+
+How best to arrange data in the instance buffer for minimal draw call. 
+
+We'll need a way to map materials to pipelines.
+
+Transparency and other material variables that might require a different pass need to be considered.
+
+Over-engineering.
+
+#### Attempt One
+
+##### Instance buffer
+
+Assume mesh count > pass count.
+
+One instance buffer per pass.
+Group meshes together.

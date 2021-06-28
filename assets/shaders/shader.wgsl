@@ -136,8 +136,8 @@ fn fs_main(in: VertexOutput) -> [[location(0)]] vec4<f32> {
     let normal = normalize(in.normal);
     
     // set unlit color
-    var color: vec3<f32> = cool * 0.5; // start wit the unlit value (ambient)
-    // var color: vec3<f32> = surface_color * 0.25;
+    // var color: vec3<f32> = cool * 0.5; // start wit the unlit value (ambient)
+    var color: vec3<f32> = surface_color * 0.25;
 
     // directional light loop
     var ii: u32 = 0u;
@@ -281,7 +281,7 @@ fn fs_main(in: VertexOutput) -> [[location(0)]] vec4<f32> {
     }
 
 
-    return vec4<f32>(color, 1.0);
+    return vec4<f32>(color, 0.5);
 //  return vec4<f32>(1.0, 1.0, 1.0, 1.0);
 //  return vec4<f32>(in.proj_pos.z, in.proj_pos.z, in.proj_pos.z, 1.0);
 

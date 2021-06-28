@@ -1,25 +1,32 @@
-use deps::{
-    bevy::ecs::{self as bevy_ecs, prelude::*},
-    bytemuck,
-    wgpu::{self, util::DeviceExt},
-};
+use deps::*;
+
+use bevy::ecs::{self as bevy_ecs, prelude::*};
+use wgpu::{self, util::DeviceExt};
+
 use std::{borrow::Cow, path::PathBuf};
 
 use crate::{
-    asset::{AssetId, AssetMaster, AssetStorage, PlaintextFile},
+    asset::{AssetHandle, AssetId, AssetMaster, AssetStorage, PlaintextFile},
     AppBevy, Plugin,
 };
 
 use super::{
     camera::{self, ActiveCameraResources, CamUniform},
-    instances::InstanceRaw,
-    instances::{self, InstancedMesh},
+    instances::{
+        self, InstanceRaw, InstancedMaterial, InstancedMaterialRef, InstancedMesh,
+        InstancingResources,
+    },
     light::{self, ActiveLightResources, DirectionalLights, LightUniforms, OmniLights, SpotLights},
-    model::{ModelVertex, Vertex},
-    texture::DepthBufferResources,
+    material::{DefaultMaterial, Material},
+    mesh::{MeshVertex, Vertex},
     msaa,
-    ActiveRenderContext, RenderStage, 
+    texture::DepthBufferResources,
+    ActiveRenderContext, RenderStage,
 };
+
+pub struct RenderPipeline {
+    pub pipeline: wgpu::RenderPipeline,
+}
 
 #[derive(Debug, Hash, PartialEq, Eq, Clone, SystemLabel)]
 pub enum RendererPassSystemLabels {
@@ -27,8 +34,11 @@ pub enum RendererPassSystemLabels {
     Draw,
 }
 
+pub struct TransparencyMarker;
+
 pub struct MainRenderPass {
-    main_pipeline: wgpu::RenderPipeline,
+    pub opaque_pipeline: AssetHandle<RenderPipeline>,
+    pub transparent_pipeline: AssetHandle<RenderPipeline>,
     pub clear_color: wgpu::Color,
 }
 
@@ -42,6 +52,8 @@ impl MainRenderPassPlugin {
         gpu_device: Res<wgpu::Device>,
         asset_master: Res<AssetMaster>,
         mut shaders_assets: ResMut<AssetStorage<wgpu::ShaderModule>>,
+        mut pipeline_assets: ResMut<AssetStorage<RenderPipeline>>,
+        mut material_assets: ResMut<AssetStorage<InstancedMaterial>>,
         msaa_settings: Option<Res<msaa::MSAASettings>>,
     ) {
         let active_camera_resources = {
@@ -148,7 +160,11 @@ impl MainRenderPassPlugin {
             }
         };
         let depth_buffer = {
-            let texture = DepthBufferResources::create_texture(&gpu_device, &swap_chain_desc, msaa_settings.sample_count);
+            let texture = DepthBufferResources::create_texture(
+                &gpu_device,
+                &swap_chain_desc,
+                msaa_settings.sample_count,
+            );
 
             let bind_group_layout =
                 gpu_device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -196,8 +212,21 @@ impl MainRenderPassPlugin {
                 texture,
             }
         };
-
-        let main_pass = {
+        let instancing_resouces = {
+            let instance_buffer_desc = wgpu::BufferDescriptor {
+                // label: Some(&mesh.name /* format!("{} instance buffer", name) */),
+                label: None,
+                usage: wgpu::BufferUsage::VERTEX | wgpu::BufferUsage::COPY_DST,
+                size: wgpu::BufferAddress::MIN,
+                mapped_at_creation: false,
+            };
+            InstancingResources {
+                instance_buffer: gpu_device.create_buffer(&instance_buffer_desc),
+                instance_buffer_desc,
+                instance_count: 0,
+            }
+        };
+        let (opaque_pipeline, transparent_pipeline) = {
             let shader_handle = {
                 let shader_path = PathBuf::from("shaders/shader.wgsl");
                 let shader_source: PlaintextFile =
@@ -214,54 +243,113 @@ impl MainRenderPassPlugin {
             };
 
             let shader = shaders_assets.get(&shader_handle).unwrap();
-            MainRenderPass {
-                main_pipeline: gpu_device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("Main Pipeline"),
-                    layout: Some(&gpu_device.create_pipeline_layout(
-                        &wgpu::PipelineLayoutDescriptor {
-                            label: Some("Default Render Pipeline Layout"),
-                            bind_group_layouts: &[
-                                &active_camera_resources.bind_group_layout,
-                                &active_light_resources.bind_group_layout,
-                            ],
-                            push_constant_ranges: &[],
+            let layout = gpu_device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("Default Render Pipeline Layout"),
+                bind_group_layouts: &[
+                    &active_camera_resources.bind_group_layout,
+                    &active_light_resources.bind_group_layout,
+                ],
+                push_constant_ranges: &[],
+            });
+            let depth_stencil_state = wgpu::DepthStencilState {
+                format: DepthBufferResources::DEPTH_FORMAT,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            };
+            let multisample_state = wgpu::MultisampleState {
+                count: dbg!(msaa_settings.sample_count.into()),
+                ..wgpu::MultisampleState::default()
+            };
+
+            (
+                // opaque pipeline
+                pipeline_assets.add(RenderPipeline {
+                    pipeline: gpu_device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some("main_opaque_pipeline"),
+                        layout: Some(&layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: "vs_main",
+                            buffers: &[MeshVertex::desc(), InstanceRaw::desc()],
                         },
-                    )),
-                    vertex: wgpu::VertexState {
-                        module: &shader,
-                        entry_point: "vs_main",
-                        buffers: &[ModelVertex::desc(), InstanceRaw::desc()],
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &shader,
-                        entry_point: "fs_main",
-                        targets: &[swap_chain_desc.format.into()],
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: "fs_main",
+                            targets: &[swap_chain_desc.format.clone().into()],
+                        }),
+                        primitive: wgpu::PrimitiveState {
+                            front_face: wgpu::FrontFace::Ccw,
+                            cull_mode: Some(wgpu::Face::Back),
+                            // strip_index_format: Some(wgpu::IndexFormat::Uint16),
+                            ..Default::default()
+                        },
+                        depth_stencil: Some(depth_stencil_state.clone()),
+                        multisample: multisample_state.clone(),
                     }),
-                    primitive: wgpu::PrimitiveState {
-                        front_face: wgpu::FrontFace::Ccw,
-                        cull_mode: Some(wgpu::Face::Back),
-                        // strip_index_format: Some(wgpu::IndexFormat::Uint16),
-                        ..Default::default()
-                    },
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        format: DepthBufferResources::DEPTH_FORMAT,
-                        depth_write_enabled: true,
-                        depth_compare: wgpu::CompareFunction::Less,
-                        stencil: wgpu::StencilState::default(),
-                        bias: wgpu::DepthBiasState::default(),
-                    }),
-                    multisample: wgpu::MultisampleState {
-                        count: dbg!(msaa_settings.sample_count.into()),
-                        ..wgpu::MultisampleState::default()
-                    },
                 }),
-                /* clear_color: wgpu::Color {
+                // transparent pipeline
+                pipeline_assets.add(RenderPipeline {
+                    pipeline: gpu_device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some("main_opaque_pipeline"),
+                        layout: Some(&layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: "vs_main",
+                            buffers: &[MeshVertex::desc(), InstanceRaw::desc()],
+                        },
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: "fs_main",
+                            targets: &[wgpu::ColorTargetState {
+                                blend: Some(wgpu::BlendState {
+                                    color: wgpu::BlendComponent {
+                                        src_factor: wgpu::BlendFactor::One,
+                                        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                                        operation: wgpu::BlendOperation::Add,
+                                    },
+                                    alpha: wgpu::BlendComponent {
+                                        src_factor: wgpu::BlendFactor::OneMinusDstAlpha,
+                                        dst_factor: wgpu::BlendFactor::One,
+                                        operation: wgpu::BlendOperation::Add,
+                                    },
+                                }),
+                                write_mask: wgpu::ColorWrite::ALL,
+                                format: swap_chain_desc.format.clone(),
+                            }],
+                        }),
+                        primitive: wgpu::PrimitiveState {
+                            front_face: wgpu::FrontFace::Ccw,
+                            cull_mode: Some(wgpu::Face::Back),
+                            // strip_index_format: Some(wgpu::IndexFormat::Uint16),
+                            ..Default::default()
+                        },
+                        depth_stencil: Some(depth_stencil_state.clone()),
+                        multisample: multisample_state.clone(),
+                    }),
+                }),
+            )
+        };
+        let default_material = DefaultMaterial(InstancedMaterialRef::new(material_assets.add(
+            InstancedMaterial::new(Material::StdMaterial {
+                transparent: false,
+                opaque_pipeline: opaque_pipeline.clone(),
+                transparent_pipeline: transparent_pipeline.clone(),
+            }),
+        )));
+
+        let main_pass = {
+            MainRenderPass {
+                opaque_pipeline,
+                transparent_pipeline,
+                //clear_color: wgpu::Color::BLACK,
+                clear_color: wgpu::Color {
                     a: 1.,
-                    r: 0.15,
-                    g: 0.25,
+                    r: 0.10,
+                    g: 0.20,
                     b: 0.35,
-                },*/
-                clear_color: wgpu::Color::BLACK,
+                },
             }
         };
         commands.insert_resource(main_pass);
@@ -269,16 +357,21 @@ impl MainRenderPassPlugin {
         commands.insert_resource(active_light_resources);
         commands.insert_resource(depth_buffer);
         commands.insert_resource(msaa_resources);
+        commands.insert_resource(instancing_resouces);
+        commands.insert_resource(default_material);
     }
 
     #[allow(clippy::too_many_arguments, unused_parens)]
     pub fn draw(
         main_pass: Res<MainRenderPass>,
         mut active_render_context: NonSendMut<ActiveRenderContext>,
+        materials: Res<AssetStorage<InstancedMaterial>>,
         meshes: Res<AssetStorage<InstancedMesh>>,
+        pipelines: Res<AssetStorage<RenderPipeline>>,
         active_camera_resources: Res<ActiveCameraResources>,
         active_light_resources: Res<ActiveLightResources>,
         depth_buffer_resources: Res<DepthBufferResources>,
+        instancing_resouces: Res<InstancingResources>,
         msaa_resources: Res<msaa::MSAAResources>, // models: Query<(&Model)>,
     ) {
         let swapchain_frame = active_render_context.swapchain_frame.take().unwrap();
@@ -321,7 +414,6 @@ impl MainRenderPassPlugin {
                     }),
                 });
             render_pass.push_debug_group("rendering");
-            render_pass.set_pipeline(&main_pass.main_pipeline);
 
             render_pass.push_debug_group("binding uniforms");
             render_pass.set_bind_group(0, &active_camera_resources.bind_group, &[]);
@@ -330,40 +422,58 @@ impl MainRenderPassPlugin {
 
             render_pass.push_debug_group("drawing models");
             let mut draw_calls = 0;
-            for (_, mesh) in meshes.iter() {
-                render_pass.insert_debug_marker(
-                    format!(
-                        "setting vertex buffer slot: {} mesh name: {:?}",
-                        0, mesh.mesh.name
-                    )
-                    .as_str(),
-                );
-                render_pass.set_vertex_buffer(0, mesh.mesh.vertex_buffer.slice(..));
-                render_pass.set_vertex_buffer(1, mesh.instance_buffer.slice(..));
+            render_pass.set_vertex_buffer(1, instancing_resouces.instance_buffer.slice(..));
+            for (_, i_material) in materials.iter() {
+                match &i_material.material {
+                    Material::StdMaterial {
+                        opaque_pipeline, ..
+                    } => {
+                        render_pass.set_pipeline(&pipelines.get(opaque_pipeline).unwrap().pipeline);
+                        for (mesh_id, instances_range) in i_material.mesh_id_to_range.iter() {
+                            if let Some(i_mesh) = meshes.get_from_id(mesh_id) {
+                                render_pass.insert_debug_marker(
+                                    format!(
+                                        "setting vertex buffer slot: {} mesh name: {:?}",
+                                        0, i_mesh.mesh.name
+                                    )
+                                    .as_str(),
+                                );
+                                render_pass
+                                    .set_vertex_buffer(0, i_mesh.mesh.vertex_buffer.slice(..));
 
-                if let Some(indices) = &mesh.mesh.indices {
-                    render_pass.set_index_buffer(
-                        indices.index_buffer.slice(..),
-                        wgpu::IndexFormat::Uint16,
-                    );
+                                if let Some(indices) = &i_mesh.mesh.indices {
+                                    render_pass.set_index_buffer(
+                                        indices.index_buffer.slice(..),
+                                        wgpu::IndexFormat::Uint16,
+                                    );
 
-                    render_pass.insert_debug_marker("Draw!");
-                    render_pass.draw_indexed(
-                        0..indices.index_count,
-                        0,
-                        0..mesh.instance_count as u32,
-                    );
-                } else {
-                    render_pass.insert_debug_marker("Draw!");
-                    render_pass.draw(0..mesh.mesh.vertex_count, 0..mesh.instance_count as u32);
+                                    render_pass.insert_debug_marker("Draw!");
+                                    render_pass.draw_indexed(
+                                        0..indices.index_count,
+                                        0,
+                                        instances_range.clone(),
+                                    );
+                                } else {
+                                    render_pass.insert_debug_marker("Draw!");
+                                    render_pass
+                                        .draw(0..i_mesh.mesh.vertex_count, instances_range.clone());
+                                }
+
+                                draw_calls += 1;
+                            } else {
+                                tracing::error!(
+                                    "this shouldn't happen: mesh registerd on material not found"
+                                );
+                            }
+                        }
+                    }
+                    _ => {}
                 }
-
-                draw_calls += 1;
             }
             deps::tracing::trace!("{} draw calls", draw_calls);
             render_pass.pop_debug_group();
             /* for (model) in models.iter().filter(|mesh| mesh.visible) {
-                let mesh = meshes.get_from_id(&model.mesh_ref.mesh_id).unwrap();
+                let mesh = opaque_meshs.get_from_id(&model.mesh_ref.mesh_id).unwrap();
                 render_pass.insert_debug_marker(
                     format!(
                         "setting vertex buffer slot: {} mesh name: {:?}",
@@ -404,7 +514,7 @@ impl Plugin for MainRenderPassPlugin {
                     )
                     .add_system_to_stage(
                         RenderStage::PreDraw,
-                        instances::systems::update_instance_buffers_2.system(),
+                        instances::systems::update_instance_buffers.system(),
                     )
                     .add_system_to_stage(
                         RenderStage::Draw,
@@ -413,5 +523,7 @@ impl Plugin for MainRenderPassPlugin {
             });
 
         app.add_resource(AssetStorage::<InstancedMesh>::new());
+        app.add_resource(AssetStorage::<InstancedMaterial>::new());
+        app.add_resource(AssetStorage::<RenderPipeline>::new());
     }
 }
