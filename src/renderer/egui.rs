@@ -1,7 +1,7 @@
 // TODO: clipboard
 // TODO: web support
 
-use std::ops::Deref;
+use std::{borrow::Cow, ops::Deref, path::PathBuf};
 
 use deps::{
     bevy::ecs::{self as bevy_ecs, prelude::*},
@@ -22,12 +22,14 @@ use deps::{
 };
 
 use crate::{
-    asset::AssetStorage, event::EventReader, math, AppBevy, CoreStage, Plugin, Time, WinitEvent,
+    asset::{AssetId, AssetMaster, AssetStorage, PlaintextFile},
+    event::EventReader,
+    math, AppBevy, CoreStage, Plugin, Time, WinitEvent,
 };
 
 use super::{
-    msaa,
-    render_pass::RendererPassSystemLabels, ActiveRenderContext, DrawingSurfaceSize, RenderStage,
+    msaa, render_pass::RendererPassSystemLabels, ActiveRenderContext, DrawingSurfaceSize,
+    RenderStage,
 };
 
 #[cfg(feature = "web")]
@@ -263,21 +265,21 @@ impl deps::epi::RepaintSignal for ExampleRepaintSignal {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct EguiUniforms {
-    screen_size: math::Vec2,
+    pub screen_size: math::Vec2,
 }
 
 /// Wraps the buffers and includes additional information.
 #[derive(Debug)]
-struct SizedBuffer {
-    buffer: wgpu::Buffer,
-    size: usize,
+pub struct SizedBuffer {
+    pub buffer: wgpu::Buffer,
+    pub size: usize,
 }
 
 pub struct EguiRenderPassResources {
     pipeline: wgpu::RenderPipeline,
     index_buffers: Vec<SizedBuffer>,
     vertex_buffers: Vec<SizedBuffer>,
-    uniform_buffer: SizedBuffer,
+    pub uniform_buffer: SizedBuffer,
     uniform_bind_group: wgpu::BindGroup,
     texture_bind_group_layout: wgpu::BindGroupLayout,
     texture_bind_group: Option<wgpu::BindGroup>,
@@ -312,7 +314,7 @@ impl EguiRenderPassResources {
     // This does not match how egui::Texture is documented as of writing, but this is how it is used for user textures.
     fn egui_texture_to_wgpu(
         &self,
-        device: &wgpu::Device,
+        gpu_device: &wgpu::Device,
         queue: &wgpu::Queue,
         egui_texture: &egui::Texture,
         label: &str,
@@ -323,14 +325,21 @@ impl EguiRenderPassResources {
             depth_or_array_layers: 1,
         };
 
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        let sampler = gpu_device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("egui_texture_sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+
+        let texture = gpu_device.create_texture(&wgpu::TextureDescriptor {
             label: Some(format!("{}_texture", label).as_str()),
             size,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: wgpu::TextureUsage::SAMPLED | wgpu::TextureUsage::COPY_DST,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         });
 
         queue.write_texture(
@@ -338,6 +347,7 @@ impl EguiRenderPassResources {
                 texture: &texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
             },
             egui_texture.pixels.as_slice(),
             wgpu::ImageDataLayout {
@@ -358,15 +368,21 @@ impl EguiRenderPassResources {
             size,
         );
 
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bind_group = gpu_device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(format!("{}_texture_bind_group", label).as_str()),
             layout: &self.texture_bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(
-                    &texture.create_view(&wgpu::TextureViewDescriptor::default()),
-                ),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(
+                        &texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
         });
 
         bind_group
@@ -499,40 +515,23 @@ impl EguiPlugin {
         mut commands: Commands,
         swap_chain_desc: Res<wgpu::SwapChainDescriptor>,
         gpu_device: Res<wgpu::Device>,
-        // asset_master: Res<AssetMaster>,
+        asset_master: Res<AssetMaster>,
         mut shaders_assets: ResMut<AssetStorage<wgpu::ShaderModule>>,
         msaa_settings: Option<Res<msaa::MSAASettings>>,
     ) {
-        let sampler = gpu_device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("egui_texture_sampler"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
         let uniform_bind_group_layout =
             gpu_device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("egui_uniform_bind_group_layout"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStage::VERTEX,
-                        ty: wgpu::BindingType::Buffer {
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                            ty: wgpu::BufferBindingType::Uniform,
-                        },
-                        count: None,
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                        ty: wgpu::BufferBindingType::Uniform,
                     },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStage::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler {
-                            filtering: true,
-                            comparison: false,
-                        },
-                        count: None,
-                    },
-                ],
+                    count: None,
+                }],
             });
 
         let uniform_buffer = SizedBuffer {
@@ -541,7 +540,7 @@ impl EguiPlugin {
                 contents: bytemuck::cast_slice(&[EguiUniforms {
                     screen_size: [0.0, 0.0].into(),
                 }]),
-                usage: wgpu::BufferUsage::UNIFORM | wgpu::BufferUsage::COPY_DST,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             }),
             size: std::mem::size_of::<EguiUniforms>(),
         };
@@ -558,99 +557,37 @@ impl EguiPlugin {
                         size: None,
                     }),
                 },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
             ],
         });
 
         let texture_bind_group_layout =
             gpu_device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("egui_texture_bind_group_layout"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStage::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        multisampled: false,
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            multisampled: false,
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                        },
+                        count: None,
                     },
-                    count: None,
-                }],
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler {
+                            filtering: true,
+                            comparison: false,
+                        },
+                        count: None,
+                    },
+                ],
             });
 
-        let (vs_module, fs_module) = {
-            let vs_handle = shaders_assets.add(
-                #[cfg(feature = "web")]
-                gpu_device
-                    .create_shader_module(&wgpu::include_spirv!("shader/egui-web.vert.spirv")),
-                #[cfg(not(feature = "web"))]
-                gpu_device.create_shader_module(&wgpu::include_spirv!("shader/egui.vert.spirv")),
-            );
-            let fs_handle = shaders_assets.add(
-                gpu_device.create_shader_module(&wgpu::include_spirv!("shader/egui.frag.spirv")),
-            );
-            (
-                shaders_assets.get(&vs_handle).unwrap(),
-                shaders_assets.get(&fs_handle).unwrap(),
-            )
-        };
-
         let msaa_settings = msaa_settings.map(|s| *s).unwrap_or_default();
-        let pipeline = gpu_device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("egui_pipeline"),
-            layout: Some(
-                &gpu_device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("egui_pipeline_layout"),
-                    bind_group_layouts: &[&uniform_bind_group_layout, &texture_bind_group_layout],
-                    push_constant_ranges: &[],
-                },
-            )),
-            vertex: wgpu::VertexState {
-                module: &vs_module,
-                entry_point: "main",
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: 5 * 4,
-                    step_mode: wgpu::InputStepMode::Vertex,
-                    // 0: vec2 position
-                    // 1: vec2 texture coordinates
-                    // 2: uint color
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32],
-                }],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &fs_module,
-                entry_point: "main",
-                // targets: &[swap_chain_format.0.clone().into()],
-                targets: &[wgpu::ColorTargetState {
-                    blend: Some(wgpu::BlendState{
-                        color: wgpu::BlendComponent{
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                        alpha: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::OneMinusDstAlpha,
-                            dst_factor: wgpu::BlendFactor::One,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                    }),
-                    format: swap_chain_desc.format,
-                    write_mask: wgpu::ColorWrite::ALL,
-                }],
-            }),
-            primitive: wgpu::PrimitiveState{
-                //front_face: wgpu::FrontFace::Cw,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState{
-                count: msaa_settings.sample_count.get(),
-                ..Default::default()
-            } 
-        });
-        /*
+
         // wgsl version
         let shader = {
             let shader_path = PathBuf::from("shaders/egui.wgsl");
@@ -662,7 +599,7 @@ impl EguiPlugin {
                 gpu_device.create_shader_module(&wgpu::ShaderModuleDescriptor {
                     label: Some("egui_shader"),
                     source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(&shader_source.content[..])),
-                    flags: wgpu::ShaderFlags::all(),
+                    // flags: wgpu::ShaderFlags::all(),
                 }),
             );
             shaders_assets.get(&handle).unwrap()
@@ -684,16 +621,13 @@ impl EguiPlugin {
                 module: shader,
                 buffers: &[wgpu::VertexBufferLayout {
                     array_stride: 5 * 4,
-                    step_mode: wgpu::InputStepMode::Vertex,
-                    // 0: vec2 position
-                    // 1: vec2 texture coordinates
-                    // 2: uint color
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                     //0: vec2 position
+                     //1: vec2 texture coordinates
+                     //2: uint color
                     attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32],
                 }],
             },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: shader,
                 entry_point: "fs_main",
@@ -710,14 +644,18 @@ impl EguiPlugin {
                             operation: wgpu::BlendOperation::Add,
                         },
                     }),
-                    format: swap_chain_format.0.clone(),
-                    write_mask: wgpu::ColorWrite::ALL,
+                    format: swap_chain_desc.format.clone(),
+                    write_mask: wgpu::ColorWrites::ALL,
                 }],
             }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState{
+                count: msaa_settings.sample_count.get(),
+                //alpha_to_coverage_enabled:true,
+                ..Default::default()
+            }
         });
-        deps::tracing::info!("we're here");
-        */
-
         commands.insert_resource(EguiRenderPassResources {
             pipeline,
             vertex_buffers: Vec::with_capacity(64),
@@ -747,7 +685,7 @@ impl EguiPlugin {
         if egui_res.texture_version == Some(egui_texture.version) {
             return;
         }
-        deps::tracing::info!("updating texture");
+        deps::tracing::info!("updating egui texture");
         // we need to convert the texture into rgba_srgb format
         let mut pixels: Vec<u8> = Vec::with_capacity(egui_texture.pixels.len() * 4);
         for srgba in egui_texture.srgba_pixels() {
@@ -827,7 +765,7 @@ impl EguiPlugin {
                 let buffer = gpu_device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("egui_index_buffer"),
                     contents: data,
-                    usage: wgpu::BufferUsage::INDEX | wgpu::BufferUsage::COPY_DST,
+                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
                 });
                 egui_res.index_buffers.push(SizedBuffer {
                     buffer,
@@ -850,7 +788,7 @@ impl EguiPlugin {
                 let buffer = gpu_device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("egui_vertex_buffer"),
                     contents: data,
-                    usage: wgpu::BufferUsage::VERTEX | wgpu::BufferUsage::COPY_DST,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 });
 
                 egui_res.vertex_buffers.push(SizedBuffer {
@@ -880,17 +818,17 @@ impl EguiPlugin {
             let (buffer, storage, name) = match buffer_type {
                 BufferType::Index => (
                     &mut egui_res.index_buffers[index],
-                    wgpu::BufferUsage::INDEX,
+                    wgpu::BufferUsages::INDEX,
                     "index",
                 ),
                 BufferType::Vertex => (
                     &mut egui_res.vertex_buffers[index],
-                    wgpu::BufferUsage::VERTEX,
+                    wgpu::BufferUsages::VERTEX,
                     "vertex",
                 ),
                 BufferType::Uniform => (
                     &mut egui_res.uniform_buffer,
-                    wgpu::BufferUsage::UNIFORM,
+                    wgpu::BufferUsages::UNIFORM,
                     "uniform",
                 ),
             };
@@ -900,7 +838,7 @@ impl EguiPlugin {
                 buffer.buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some(format!("egui_{}_buffer", name).as_str()),
                     contents: &data,
-                    usage: storage | wgpu::BufferUsage::COPY_DST,
+                    usage: storage | wgpu::BufferUsages::COPY_DST,
                 });
             } else {
                 queue.write_buffer(&buffer.buffer, 0, data);
@@ -921,10 +859,10 @@ impl EguiPlugin {
             let color_attachments = {
                 let ops = wgpu::Operations {
                     load: if let Some(color) = egui_res.clear_color {
-            wgpu::LoadOp::Clear(color)
-        } else {
-            wgpu::LoadOp::Load
-        },
+                        wgpu::LoadOp::Clear(color)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
                     store: true,
                 };
                 [

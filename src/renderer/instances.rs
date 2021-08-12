@@ -40,7 +40,7 @@ impl InstanceRaw {
             // We need to switch from using a step mode of Vertex to Instance
             // This means that our shaders will only change to use the next
             // instance when the shader starts processing a new instance
-            step_mode: wgpu::InputStepMode::Instance,
+            step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[
                 wgpu::VertexAttribute {
                     offset: 0,
@@ -92,11 +92,11 @@ impl InstancedMeshRef {
 }
 
 pub struct InstancedMaterial {
-    pub material: Material,
+    pub material: Box<dyn Material>,
     pub mesh_id_to_range: HashMap<AssetId, Range<u32>>,
 }
 impl InstancedMaterial {
-    pub fn new(material: Material) -> Self {
+    pub fn new(material: Box<dyn Material>) -> Self {
         Self {
             material,
             mesh_id_to_range: Default::default(),
@@ -219,15 +219,17 @@ pub mod systems {
 
             // if size was zero
             instancing_resouces.instance_buffer_desc.size =
-                if buffer_size == wgpu::BufferAddress::MIN {
+                    (2 * visible_objects_count * INSTANCE_RAW_MEM_SIZE) as u64;
+                /*if buffer_size == wgpu::BufferAddress::MIN {
                     // just allocate what's enough
                     (visible_objects_count * INSTANCE_RAW_MEM_SIZE) as u64
                 } else {
                     // double the size
                     buffer_size * 2
-                };
+                };*/
             instancing_resouces.instance_buffer =
                 gpu_device.create_buffer(&instancing_resouces.instance_buffer_desc);
+            tracing::trace!("recreating instance_buffer with size: {:?}", instancing_resouces.instance_buffer_desc.size);
         }
         let mut data = Vec::with_capacity(visible_objects_count);
 
@@ -237,7 +239,7 @@ pub mod systems {
 
         let mut obj_index = 0u32;
         for (mtr_id, mut mesh_buckets) in mtr_buckets.drain() {
-            let mut i_mtr = materials.get_mut_from_id(&mtr_id).unwrap();
+            let i_mtr = materials.get_mut_from_id(&mtr_id).unwrap();
             i_mtr.mesh_id_to_range.clear();
             for (mesh_id, mut items) in mesh_buckets.drain() {
                 let start_idx = obj_index;

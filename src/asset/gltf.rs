@@ -9,7 +9,7 @@ use crate::{
     math,
     renderer::{
         instances::{InstancedMeshRef, VisibleBundle},
-        material::DefaultMaterial,
+        material::DefaultStdMaterial,
         mesh::{AddMeshes, MeshVertex},
     },
     transform::{GlobalTransform, Parent, Transform},
@@ -52,7 +52,7 @@ pub struct LoadGltf<'a> {
     // pub commands: Commands<'a>,
     gltf_store: ResMut<'a, AssetStorage<GltfAsset>>,
     asset_master: Res<'a, AssetMaster>,
-    default_mtr: Res<'a, DefaultMaterial>,
+    default_mtr: Res<'a, DefaultStdMaterial>,
     add_mesh: AddMeshes<'a>,
 }
 
@@ -128,7 +128,7 @@ impl LoadGltf<'_> {
                             },
                             parent,
                         ), */
-                        VisibleBundle::new(mesh_ref, self.default_mtr.0.clone(), xform),
+                        VisibleBundle::new(mesh_ref, self.default_mtr.material.clone(), xform),
                     )
                     .insert(parent)
                     .id()

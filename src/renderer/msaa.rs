@@ -4,6 +4,12 @@ use deps::*;
 pub struct MSAASettings {
     pub sample_count: std::num::NonZeroU32,
 }
+impl MSAASettings {
+    #[inline]
+    pub fn is_multisampled(&self) -> bool {
+        self.sample_count.get() > 1
+    }
+}
 impl Default for MSAASettings {
     fn default() -> Self {
         Self {
@@ -33,7 +39,7 @@ impl MSAAFramebuffer {
             sample_count: sample_count.into(),
             dimension: wgpu::TextureDimension::D2,
             format: swapchain_desc.format,
-            usage: wgpu::TextureUsage::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             label: Some("msaa_framebuffer"),
         };
 
@@ -43,6 +49,10 @@ impl MSAAFramebuffer {
                 .create_texture(&multisampled_frame_descriptor)
                 .create_view(&wgpu::TextureViewDescriptor::default()),
         }
+    }
+    #[inline]
+    pub fn is_multisampled(&self) -> bool {
+        self.sample_count.get() > 1
     }
 }
 

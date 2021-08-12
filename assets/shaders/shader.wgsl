@@ -1,10 +1,14 @@
 
-struct TransformInput {
-    [[location(5)]] col_0: vec4<f32>;
-    [[location(6)]] col_1: vec4<f32>;
-    [[location(7)]] col_2: vec4<f32>;
-    [[location(8)]] col_3: vec4<f32>;
+// -- UNIVERSAL STUFF
+
+/// Vertex shader output and Fragment shader input
+struct VertexOutput{
+    [[builtin(position)]] proj_pos: vec4<f32>;
+    [[location(0)]] world_pos: vec4<f32>;
+    [[location(1)]] normal: vec3<f32>;
 };
+
+// -- -- BIND GROUP 0
 
 [[block]]
 struct CamUniform{
@@ -15,10 +19,79 @@ struct CamUniform{
 [[group(0), binding(0)]]
 var cam_uniform: CamUniform;
 
-struct VertexOutput{
-    [[builtin(position)]] proj_pos: vec4<f32>;
-    [[location(0)]] world_pos: vec4<f32>;
-    [[location(1)]] normal: vec3<f32>;
+// -- -- BIND GROUP 1
+
+/// size (2 * 4) * 4  = 32 bytes
+struct DirectionalLight{
+    direction: vec4<f32>;
+    color: vec4<f32>;
+};
+
+/// size (4 + 4 + 1 + 1 + 2) * 4 = 48 bytes
+struct OmniLight{
+    position: vec4<f32>;
+    color: vec4<f32>;
+    range: f32;
+    radius: f32;
+    _padding: vec2<f32>;
+};
+
+/// size (4 + 4 + 4 + 1 + 1 + 1 + 1) * 4 = 64 bytes
+struct SpotLight{
+    position: vec4<f32>;
+    direction: vec4<f32>;
+    color: vec4<f32>;
+    radius: f32;
+    range: f32;
+    umbra_angle: f32;
+    penumbra_angle: f32;
+};
+
+[[block]]
+struct DirectionalLightUniforms {
+    count: u32;
+    lights: array<DirectionalLight>;
+};
+
+[[block]]
+struct OmniLightUniforms {
+    count: u32;
+    lights: array<OmniLight>;
+};
+
+[[block]]
+struct SpotLightUniforms {
+   count: u32;
+   lights: array<SpotLight>;
+};
+
+[[group(1), binding(0)]]
+var<storage, read> directional_lights: DirectionalLightUniforms;
+
+[[group(1), binding(1)]]
+var<storage, read> omni_lights: OmniLightUniforms;
+
+[[group(1), binding(2)]]
+var<storage, read> spot_lights: SpotLightUniforms;
+
+// -- -- BIND GROUP 2
+
+[[block]]
+struct StdMaterial{
+    base_color: vec4<f32>;
+    flags: u32;
+};
+
+[[group(2), binding(0)]]
+var material: StdMaterial;
+
+// -- VERTEX SHADER STUFF
+
+struct TransformInput {
+    [[location(5)]] col_0: vec4<f32>;
+    [[location(6)]] col_1: vec4<f32>;
+    [[location(7)]] col_2: vec4<f32>;
+    [[location(8)]] col_3: vec4<f32>;
 };
 
 
@@ -64,80 +137,61 @@ fn vs_main(
     out.proj_pos =  cam_uniform.view_projection * out.world_pos;
     // out.proj_pos = vec4<f32>(out.proj_pos.xy, 0.0, out.proj_pos.w);
     return out;
-    // return position;
 }
 
-// size (2 * 4) * 4  = 32 bytes
-struct DirectionLight{
-    direction: vec4<f32>;
-    color: vec4<f32>;
-};
+// -- FRAGMENT SHADER STUFF
 
-// size (4 + 4 + 1 + 1 + 2) * 4 = 48 bytes
-struct OmniLight{
-    position: vec4<f32>;
-    color: vec4<f32>;
-    range: f32;
-    radius: f32;
-    _padding: vec2<f32>;
-};
+// [[stage(fragment)]]
+// fn fs_main_gooch(in: VertexOutput) -> [[location(0)]] vec4<f32> {
+fn fs_main_gooch(in: VertexOutput) -> vec4<f32> {
+    // interpolation can denormalize the normal vectors
+    let normal = normalize(in.normal);
+    let color = vec3<f32>(1.0, 0.5, 0.5); 
+    let cool = vec3<f32>(0.0, 0.0, 0.55) + 0.25 * color; 
+    let warm = vec3<f32>(0.3, 0.3, 0.55) + 0.25 * color; 
 
-// size (4 + 4 + 4 + 1 + 1 + 1 + 1) * 4 = 64 bytes
-struct SpotLight{
-    position: vec4<f32>;
-    direction: vec4<f32>;
-    color: vec4<f32>;
-    radius: f32;
-    range: f32;
-    umbra_angle: f32;
-    penumbra_angle: f32;
-};
+    let highlight = vec3<f32>(1.0, 1.0, 1.0); 
 
-[[block]]
-struct DirectionalLightUniforms {
-    count: u32;
-    lights: array<DirectionLight>;
-};
+    let view_dir = vec3<f32>(0.0, 0.0, 1.0);
+    let light = directional_lights.lights[0];
+    let light_dir: vec3<f32> = light.direction.xyz;
+    // let light_dir = vec3<f32>(0.0, 0.0, -1.0);
+    
+    let light_norm_dot: f32 = dot(normal, light_dir); 
+    let t: f32 = light_norm_dot + 1.0 * 0.5;
 
-[[block]]
-struct OmniLightUniforms {
-    count: u32;
-    lights: array<OmniLight>;
-};
+    // compute reflection vector
+    let r: vec3<f32> = ((2.0 * light_norm_dot) * normal) - light_dir;
+    let s: f32 = clamp(100.0 * dot(r, view_dir) - 97.0, 0.0, 1.0);
 
-[[block]]
-struct SpotLightUniforms {
-   count: u32;
-   lights: array<SpotLight>;
-};
+    // linearly interpolate between warm and cool using t
+    // linearly interpolate between highlight and clor using s
+    return vec4<f32>((s * highlight) +  (1.0 - s) * ((t * warm) + ((1.0 - t)* cool )), 1.0);
+}
 
-[[group(1), binding(0)]]
-var<storage> directional_lights: [[access(read)]] DirectionalLightUniforms;
+fn fs_main(in: VertexOutput) -> vec4<f32> {
+    
+    let surface_color: vec3<f32> = material.base_color.rgb; 
 
-[[group(1), binding(1)]]
-var<storage> omni_lights: [[access(read)]] OmniLightUniforms;
-
-[[group(1), binding(2)]]
-var<storage> spot_lights: [[access(read)]] SpotLightUniforms;
-
-[[stage(fragment)]]
-fn fs_main(in: VertexOutput) -> [[location(0)]] vec4<f32> {
-    let surface_color: vec3<f32> = vec3<f32>(1.0, 0.5, 0.5);
-    // let surface_color: vec3<f32> = vec3<f32>(1.0, 1.0, 1.0);
-    // let cool: vec3<f32> = vec3<f32>(0.0, 0.0, 0.55) + (0.25 * surface_color); 
-    let cool: vec3<f32> = vec3<f32>(0.0, 0.0, 0.0);
-    let warm: vec3<f32> = vec3<f32>(0.3, 0.3, 0.55) + (0.25 * surface_color); 
-    // let highlight = vec3<f32>(1.0, 1.0, 1.0); 
-    let highlight: vec3<f32> = vec3<f32>(2.0, 2.0, 2.0); 
+    let ambeint = vec3<f32>(0.01, 0.01, 0.01);
+    // let surface_color: vec3<f32> = vec3<f32>(1.0, 0.5, 0.5);
+    // let cool: vec3<f32> = vec3<f32>(0.0, 0.0, 0.0);
+    // let cool = vec3<f32>(0.0, 0.0, 0.55) + (0.25 * surface_color);
+    // let warm: vec3<f32> = vec3<f32>(0.3, 0.3, 0.0) + (0.25 * surface_color); 
+    // let warm: vec3<f32> = vec3<f32>(0.3) + (0.25 * surface_color); 
+    // let highlight = vec3<f32>(2.0); 
+    // let highlight: vec3<f32> = (vec3<f32>(1.0) + surface_color) * 0.5; 
     
 
+    // this is a constant since camera is center of world
     let view_dir = vec3<f32>(0.0, 0.0, 1.0);
     // interpolation can denormalize the normal vectors
     let normal = normalize(in.normal);
     
     // set unlit color
     // var color: vec3<f32> = cool * 0.5; // start wit the unlit value (ambient)
-    var color: vec3<f32> = surface_color * 0.25;
+    // var color: vec3<f32> = surface_color * 0.25;
+    var color = ambeint * surface_color; 
 
     // directional light loop
     var ii: u32 = 0u;
@@ -145,25 +199,25 @@ fn fs_main(in: VertexOutput) -> [[location(0)]] vec4<f32> {
         if (ii == directional_lights.count) {
             break;
         }
-        let light: DirectionLight = directional_lights.lights[ii];
+        let light: DirectionalLight = directional_lights.lights[ii];
         let light_dir: vec3<f32> = light.direction.xyz;
         let light_norm_dot: f32 = dot(normal, light_dir);
 
         // clamp it to positive values
         let diffuse: f32 = max(0.0, light_norm_dot);
 
-        // let lit = surface_color;
+        let lit = surface_color;
 
-        // compute reflection vector
-        let r: vec3<f32> = reflect(normal, light_dir);
-        let s: f32 = clamp((100.0 * dot(r, view_dir)) - 97.0, 0.0, 1.0);
+       // // compute reflection vector
+       // let r: vec3<f32> = reflect(normal, light_dir);
+       // let s: f32 = clamp((100.0 * dot(r, view_dir)) - 97.0, 0.0, 1.0);
 
-        // linearly interpolate between highlight and clor using s
-        let lit: vec3<f32> = s * highlight + (1.0 - s) * warm;
+       // // linearly interpolate between highlight and clor using s
+       // let lit: vec3<f32> = (s * highlight) + ((1.0 - s) * warm);
 
         // add light contribution
         color = color + (diffuse * light.color.rgb * lit);
-//      color = vec3<f32>(1.0, 0.0, 0.0);
+        // color = vec3<f32>(1.0, 0.0, 0.0);
         continuing {
             ii = ii + 1u;
         }    
@@ -211,7 +265,7 @@ fn fs_main(in: VertexOutput) -> [[location(0)]] vec4<f32> {
 
         // add light contribution
         color = color + (diffuse * light_color * lit);
-//      color = vec3<f32>(1.0, 0.0, 0.0);
+        // color = vec3<f32>(1.0, 0.0, 0.0);
         continuing {
             ii = ii + 1u;
         }    
@@ -256,7 +310,7 @@ fn fs_main(in: VertexOutput) -> [[location(0)]] vec4<f32> {
         windowing = windowing * windowing;
         attenuator = attenuator * windowing;
 
-        // directional attenuation
+        // dir based attenuation
 
         // - - dot = |a| |b| cos 0
         // -- we just want the cos here and both a and b are unit length
@@ -274,41 +328,144 @@ fn fs_main(in: VertexOutput) -> [[location(0)]] vec4<f32> {
 
         // add light contribution
         color = color + (diffuse * light_color * lit);
-//      color = vec3<f32>(1.0, 0.0, 0.0);
+        // color = vec3<f32>(1.0, 0.0, 0.0);
         continuing {
             ii = ii + 1u;
         }    
     }
 
-
-    return vec4<f32>(color, 0.5);
-//  return vec4<f32>(1.0, 1.0, 1.0, 1.0);
-//  return vec4<f32>(in.proj_pos.z, in.proj_pos.z, in.proj_pos.z, 1.0);
-
+    return vec4<f32>(color, material.base_color.a);
+    // return vec4<f32>(in.proj_pos.z, in.proj_pos.z, in.proj_pos.z, 1.0);
 }
 
 [[stage(fragment)]]
-fn fs_main_gooch(in: VertexOutput) -> [[location(0)]] vec4<f32> {
-    // interpolation can denormalize the normal vectors
-    let normal = normalize(in.normal);
-    let color = vec3<f32>(1.0, 0.5, 0.5); 
-    let cool = vec3<f32>(0.0, 0.0, 0.55) + 0.25 * color; 
-    let warm = vec3<f32>(0.3, 0.3, 0.55) + 0.25 * color; 
-
-    let highlight = vec3<f32>(1.0, 1.0, 1.0); 
-
-    let view_dir = vec3<f32>(0.0, 0.0, 1.0);
-    let light = directional_lights.lights[0];
-    let light_dir: vec3<f32> = light.direction.xyz;
-    
-    let light_norm_dot: f32 = dot(normal, light_dir); 
-    let t: f32 = light_norm_dot + 1.0 * 0.5;
-    // compute reflection vector
-    let r: vec3<f32> = ((2.0 * light_norm_dot) * normal) - light_dir;
-    let s: f32 = clamp(100.0 * dot(r, view_dir) - 97.0, 0.0, 1.0);
-    // linearly interpolate between warm and cool using t
-    // linearly interpolate between highlight and clor using s
-    return vec4<f32>((s * highlight) +  (1.0 - s) * ((t * warm) + ((1.0 - t)* cool )), 1.0);
-    // return vec4<f32>(1.0, 1.0, 1.0, 1.0);
-    // return vec4<f32>(in.proj_pos.z, in.proj_pos.z, in.proj_pos.z, 1.0);
+fn fs_main_opaque(in: VertexOutput) -> [[location(0)]] vec4<f32> {
+    return fs_main(in);
 }
+
+struct TransparentFragOutput{
+    [[location(0)]] color: vec4<f32>;
+    [[location(1)]] alpha: vec4<f32>;
+};
+
+fn woit_w1(z: f32, _: f32) -> f32 {
+    return clamp(
+        10.0 / (pow(10.0, -5.0) + pow(z / 5.0, 2.0) + pow(z / 200.0, 6.0)),
+        pow(10.0, -2.0),
+        3.0 * pow(10.0, 3.0),
+    );
+}
+
+fn woit_w2(z: f32, _: f32) -> f32 {
+    return clamp(
+        10.0 / (pow(10.0, -5.0) + pow(z / 10.0, 3.0) + pow(z / 200.0, 6.0)),
+        pow(10.0, -2.0),
+        3.0 * pow(10.0, 3.0),
+    );
+}
+
+fn woit_w3(z: f32, _: f32) -> f32 {
+    return clamp(
+        0.03 / (pow(10.0, -5.0) + pow(z / 200.0, 6.0)),
+        pow(10.0, -2.0),
+        3.0 * pow(10.0, 3.0),
+    );
+}
+
+// hopeless
+fn woit_w4(z: f32, _: f32) -> f32 {
+    return max(
+        pow(10.0, -2.0),
+        (3.0 * pow(10.0, 3.0)) * pow(1.0 - z, 3.0)
+    );
+}
+
+fn woit_w5(z: f32, a: f32) -> f32 {
+    let a = min(a, 1.0) * 8.0 + 0.01;
+    let a = a * a * a;
+    let b = z * 0.95 + 1.0;
+    let b = b * b * b;
+    return clamp(a * b * 100000000.0, 0.02, 300.0);
+}
+
+fn woit_w6(z: f32, a: f32) -> f32 {
+    let a = min(a * 10.0, 1.0) + 0.01;
+    let a = a * a * a;
+    let b = 1.0 - z * 1.0;
+    let b = b * b * b;
+    return clamp(a * b * 9000000.0, 0.02, 300.0);
+}
+
+fn woit_w7(z: f32, _: f32) -> f32 {
+    let a = 1.0 - z; 
+    let a = a * a;
+    return max(0.01, 30000.0 * a);
+}
+
+fn woit_w8(z: f32, a: f32) -> f32 {
+   return pow(a + 0.01, 4.0) + max(0.01, min(3.0 * 1000., 100.0 / (0.00001 + pow(abs(z) / 10.0, 3.0) + pow(abs(z) / 200.0, 6.0))));  
+}
+
+[[stage(fragment)]]
+fn fs_main_transparent(in: VertexOutput) ->  TransparentFragOutput {
+    var out: TransparentFragOutput;
+    out.color = fs_main(in);
+
+    // premultiply alpha
+    out.color = vec4<f32>(out.color.rgb * out.color.a, out.color.a);
+    let w = woit_w7(in.proj_pos.z, out.color.a);
+
+//    let z = in.proj_pos.z;
+//    let w = max(min(max(max(out.color.r, out.color.g), out.color.b) * out.color.a, 1.0), out.color.a) *
+//            clamp(0.03 / (0.00005 + pow(z / 200.0, 4.0)), 0.02, 3000.0);
+
+    out.color = out.color * w; 
+    out.alpha = vec4<f32>(out.color.a);
+    return out;
+}
+
+// BIND GROUP - WOIT RESOLVE BIND
+
+[[group(0), binding(0)]]
+var woit_accum: texture_multisampled_2d<f32>;
+
+[[group(0), binding(1)]]
+var woit_revealage: texture_multisampled_2d<f32>;
+
+let big_triangle: array<vec2<f32>, 3> = array<vec2<f32>, 3>(
+    vec2<f32>(0.0, 7.0),
+    vec2<f32>(-7.0, -1.0),
+    vec2<f32>(7.0, -1.0)
+);
+
+[[stage(vertex)]]
+fn vs_woit_resolve([[builtin(vertex_index)]] in_vertex_index: u32) -> [[builtin(position)]] vec4<f32> {
+    var pos: vec2<f32>;
+    // FIXME: please
+    if (in_vertex_index == 0u){
+        pos = big_triangle[0u];
+    } elseif (in_vertex_index == 1u){
+        pos = big_triangle[1u];
+    } else { 
+        pos = big_triangle[2u];
+    }
+    return vec4<f32>(pos, 0.0, 1.0);
+}
+
+// TODO: discard if alpha is greater than one
+[[stage(fragment)]]
+fn fs_woit_resolve(
+    [[builtin(position)]] coord: vec4<f32>, 
+) -> [[location(0)]] vec4<f32> {
+    let r = textureLoad(woit_revealage, vec2<i32>(coord.xy), 0).x; 
+    if (r >= 1.0){
+        discard;
+    }
+    var accum = textureLoad(woit_accum, vec2<i32>(coord.xy), 0); 
+    if (isInf(max(max(abs(accum.r), abs(accum.g)), abs(accum.b)))){
+        accum = vec4<f32>(accum.a);
+    }
+    return vec4<f32>(accum.rgb / clamp(accum.a, 0.00001, 50000.0), 1.0 - r);
+    // return vec4<f32>(1.0, 1.0, 1.0, 1.0);
+}
+

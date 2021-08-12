@@ -1,17 +1,14 @@
+use deps::*;
+
+use bevy::ecs::{self as bevy_ecs, prelude::*};
+use bytemuck::{self, Zeroable};
+
+use super::camera::ActiveCamera;
 use crate::{
     math,
     transform::{GlobalTransform, Transform},
 };
-use deps::{
-    bevy::ecs::{self as bevy_ecs, prelude::*},
-    bytemuck::{self, Zeroable},
-    wgpu,
-};
 
-use super::camera::ActiveCamera;
-
-// TODO: directinoal light
-// TODO: omni light
 pub enum Light {
     Directional {
         color: math::Vec4,
@@ -98,7 +95,7 @@ impl LightUniforms {
                 // directional lights
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStage::all(),
+                    visibility: wgpu::ShaderStages::all(),
                     ty: wgpu::BindingType::Buffer {
                         has_dynamic_offset: false,
                         min_binding_size: None,
@@ -109,7 +106,7 @@ impl LightUniforms {
                 // omni lights
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: wgpu::ShaderStage::all(),
+                    visibility: wgpu::ShaderStages::all(),
                     ty: wgpu::BindingType::Buffer {
                         has_dynamic_offset: false,
                         min_binding_size: None,
@@ -120,7 +117,7 @@ impl LightUniforms {
                 // spot lights
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
-                    visibility: wgpu::ShaderStage::all(),
+                    visibility: wgpu::ShaderStages::all(),
                     ty: wgpu::BindingType::Buffer {
                         has_dynamic_offset: false,
                         min_binding_size: None,
@@ -136,17 +133,22 @@ impl LightUniforms {
 #[derive(Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct DirectionalLights {
     pub count: u32,
-    _padding_1: [u32; (std::mem::size_of::<DirectionLightUniform>() - 4) / 4],
-    pub lights: [DirectionLightUniform; DirectionLightUniform::MAX_LIGHT_COUNT],
+    _padding_1: [u32; DirectionalLights::PADDING_1_SIZE],
+    pub lights: [DirectionalLightUniform; DirectionalLightUniform::MAX_LIGHT_COUNT],
+}
+
+impl DirectionalLights {
+    //  pub const PADDING_1_SIZE: usize = (std::mem::size_of::<DirectionalLightUniform>() - 4) / 4;
+    pub const PADDING_1_SIZE: usize = 3;
 }
 
 #[repr(C)]
 #[derive(Debug, Copy, Default, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct DirectionLightUniform {
+pub struct DirectionalLightUniform {
     pub direction: math::Vec4,
     pub color: math::Vec4,
 }
-impl DirectionLightUniform {
+impl DirectionalLightUniform {
     pub const MAX_LIGHT_COUNT: usize = 64;
 }
 
@@ -154,8 +156,12 @@ impl DirectionLightUniform {
 #[derive(Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct OmniLights {
     pub count: u32,
-    _padding_1: [u32; (std::mem::size_of::<OmniLightUniform>() - 4) / 4],
+    _padding_1: [u32; OmniLights::PADDING_1_SIZE],
     pub lights: [OmniLightUniform; OmniLightUniform::MAX_LIGHT_COUNT],
+}
+impl OmniLights {
+    // pub const PADDING_1_SIZE: usize = (std::mem::size_of::<OmniLightUniform>() - 4) / 4;
+    pub const PADDING_1_SIZE: usize = 3;
 }
 
 #[repr(C)]
@@ -183,8 +189,13 @@ impl OmniLightUniform {
 #[derive(Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct SpotLights {
     pub count: u32,
-    _padding_1: [u32; (std::mem::size_of::<SpotLightUniform>() - 4) / 4], // 7 u32s
+    _padding_1: [u32; SpotLights::PADDING_1_SIZE], // 7 u32s
     pub lights: [SpotLightUniform; SpotLightUniform::MAX_LIGHT_COUNT],
+}
+
+impl SpotLights {
+    // pub const PADDING_1_SIZE: usize = (std::mem::size_of::<SpotLightUniform>() - 4) / 4;
+    pub const PADDING_1_SIZE: usize = 3;
 }
 
 #[repr(C, packed(16))]
@@ -218,7 +229,7 @@ pub mod systems {
 
         let mut directional_light_count = 0;
         let mut directional_lights =
-            [DirectionLightUniform::default(); DirectionLightUniform::MAX_LIGHT_COUNT];
+            [DirectionalLightUniform::default(); DirectionalLightUniform::MAX_LIGHT_COUNT];
         let mut omni_light_count = 0;
         let mut omni_lights = [OmniLightUniform::default(); OmniLightUniform::MAX_LIGHT_COUNT];
         let mut spot_light_count = 0;
@@ -226,7 +237,7 @@ pub mod systems {
         for (xform, light) in lights.iter() {
             match light {
                 Light::Directional { color } => {
-                    directional_lights[directional_light_count] = DirectionLightUniform {
+                    directional_lights[directional_light_count] = DirectionalLightUniform {
                         color: *color,
                         direction: math::DVec4::from((xform.rotation * math::DVec3::Z, 0.0))
                             .as_f32(),
@@ -277,7 +288,7 @@ pub mod systems {
                 }
             }
         }
-
+        tracing::trace!(directional_light_count, omni_light_count, spot_light_count);
         cmd_queue.write_buffer(
             &active_light_resources.uniform_buffer,
             0,
@@ -285,17 +296,17 @@ pub mod systems {
                 directional: DirectionalLights {
                     count: directional_light_count as u32,
                     lights: directional_lights,
-                    _padding_1: [0u32; 7],
+                    _padding_1: [0u32; DirectionalLights::PADDING_1_SIZE],
                 },
                 omni: OmniLights {
                     count: omni_light_count as u32,
                     lights: omni_lights,
-                    _padding_1: [0u32; 11],
+                    _padding_1: [0u32; OmniLights::PADDING_1_SIZE],
                 },
                 spot: SpotLights {
                     count: spot_light_count as u32,
                     lights: spot_lights,
-                    _padding_1: [0u32; 15],
+                    _padding_1: [0u32; SpotLights::PADDING_1_SIZE],
                 },
                 _padding_1: [0u8; LightUniforms::PADDING_1_SIZE],
                 _padding_2: [0u8; LightUniforms::PADDING_2_SIZE],

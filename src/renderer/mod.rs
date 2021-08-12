@@ -34,6 +34,7 @@ pub mod mesh;
 pub mod msaa;
 pub mod render_pass;
 pub mod texture;
+pub mod woit;
 
 #[derive(Default)]
 pub struct ActiveRenderContext {
@@ -110,7 +111,7 @@ impl RendererPlugin {
 
             // The instance is a handle to our GPU
             // BackendBit::PRIMARY => Vulkan + Metal + DX12 + Browser WebGPU
-            let wgpu_instance = wgpu::Instance::new(wgpu::BackendBit::PRIMARY);
+            let wgpu_instance = wgpu::Instance::new(wgpu::Backends::PRIMARY);
             let drawing_surface = unsafe { wgpu_instance.create_surface(window.deref()) };
             let wgpu_adapter = wgpu_instance
                 .request_adapter(&wgpu::RequestAdapterOptions {
@@ -139,7 +140,7 @@ impl RendererPlugin {
                 .expect("unable to get preferred swapchain format");
 
             let swap_chain_desc = wgpu::SwapChainDescriptor {
-                usage: wgpu::TextureUsage::RENDER_ATTACHMENT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 format: swapchain_format,
                 //format: wgpu::TextureFormat::Bgra8UnormSrgb,
                 width: surface_size.x,
@@ -238,13 +239,17 @@ fn resize_event_handler(
     mut resize_events: EventReader<SurfaceResizeEvent>,
     mut swap_chain_desc: ResMut<wgpu::SwapChainDescriptor>,
     gpu_device: Res<wgpu::Device>,
+    cmd_queue: Res<wgpu::Queue>,
     drawing_surface: Res<wgpu::Surface>,
     mut surface_size_res: ResMut<DrawingSurfaceSize>,
     // main render pass stuff
     mut cameras: Query<&mut CameraProjection>,
     active_camera: Option<Res<ActiveCamera>>,
     mut depth_buffer_resources: ResMut<DepthBufferResources>,
+    msaa_settings: Option<Res<msaa::MSAASettings>>,
     mut msaa_resources: ResMut<msaa::MSAAResources>,
+    mut woit_resoruces: ResMut<woit::WoitResources>,
+    mut egui_resources: ResMut<egui::EguiRenderPassResources>,
 ) {
     if let Some(SurfaceResizeEvent(surface_size)) = resize_events.iter().last() {
         //  if let Some(SurfaceResizeEvent(surface_size)) = surface_size {
@@ -265,23 +270,28 @@ fn resize_event_handler(
             }
         }
 
-        if let Some(framebuffer) = msaa_resources.frame_buffer.take() {
-            msaa_resources.frame_buffer = Some(msaa::MSAAFramebuffer::new(
-                framebuffer.sample_count,
-                &gpu_device,
-                &swap_chain_desc,
-            ));
-            depth_buffer_resources.texture = DepthBufferResources::create_texture(
-                &gpu_device,
-                &swap_chain_desc,
-                framebuffer.sample_count,
-            );
-        } else {
-            depth_buffer_resources.texture = DepthBufferResources::create_texture(
-                &gpu_device,
-                &swap_chain_desc,
-                std::num::NonZeroU32::new(1).unwrap(),
-            );
+        let msaa_settings = msaa_settings.map(|s| *s).unwrap_or_default();
+        if msaa_settings.is_multisampled() {
+            msaa_resources
+                .frame_buffer
+                .replace(msaa::MSAAFramebuffer::new(
+                    msaa_settings.sample_count,
+                    &gpu_device,
+                    &swap_chain_desc,
+                ));
         }
+        depth_buffer_resources.texture = DepthBufferResources::create_texture(
+            &gpu_device,
+            &swap_chain_desc,
+            msaa_settings.sample_count,
+        );
+        *woit_resoruces = woit::WoitResources::new(&msaa_settings, &gpu_device, &swap_chain_desc);
+        cmd_queue.write_buffer(
+            &egui_resources.uniform_buffer.buffer,
+            0,
+            bytemuck::cast_slice(&[egui::EguiUniforms {
+                screen_size: [0.0, 0.0].into(),
+            }]),
+        );
     }
 }

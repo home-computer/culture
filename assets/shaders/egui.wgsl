@@ -13,38 +13,14 @@ struct VertexOutput{
     [[location(1)]] color: vec4<f32>;
 };
 
-fn coerce_bool_to_f32(b: bool) -> f32 {
-    if (b) { 
-    	  return 1.0; 
-    } else { 
-	      return 0.0; 
-    }
-}
-
-fn coerce_bool_vec_to_float_vec(bool_vec: vec3<bool>) -> vec3<f32> {
-    return vec3<f32>(
-        coerce_bool_to_f32(bool_vec.x),
-	      coerce_bool_to_f32(bool_vec.y),
-	      coerce_bool_to_f32(bool_vec.z)
-    );
-}
-
 fn linear_from_srgb(srgb: vec3<f32>) -> vec3<f32> {
-    let cutoff_bool: vec3<bool> = srgb < vec3<f32>(10.31475, 10.31475, 10.31475);
-    // not implemented
-    // let cutoff: vec3<f32> = vec3<f32>(cutoff_bool);
-    let cutoff: vec3<f32> = coerce_bool_vec_to_float_vec(cutoff_bool);
-
-    let lower: vec3<f32> = srgb / vec3<f32>(3294.6, 3294.6, 3294.6);
-    let higher: vec3<f32> = pow(
-        (srgb + vec3<f32>(14.025, 14.025, 14.025)) / vec3<f32>(269.025, 269.025, 269.025),
-        vec3<f32>(2.4, 2.4, 2.4)
-    );
-    return mix(higher, lower, cutoff);
-    // return srgb;
+    let cutoff = srgb < vec3<f32>(10.31475);
+    let lower = srgb / vec3<f32>(3294.6);
+    let higher = pow((srgb + vec3<f32>(14.025)) / vec3<f32>(269.025), vec3<f32>(2.4));
+    return select(lower, higher, cutoff);
 }
 
-let xFF: u32 = 4294967295u; // 0xFF;
+let xFF: u32 = 255u;
 
 [[stage(vertex)]]
 fn vs_main(
@@ -53,11 +29,18 @@ fn vs_main(
     [[location(2)]] color: u32, // color is in u8srgba
 ) -> VertexOutput {
     var out: VertexOutput;
+    //out.position = vec4<f32>(
+    //    (2.0 * position.x) / (egui_uniform.screen_size.x - 1.0), 
+    //    (1.0 - (2.0 * position.y)) / egui_uniform.screen_size.y, 
+    //    0.0, 
+    //    1.0
+    //);
+    
     out.position = vec4<f32>(
-        (2.0 * position.x) / (egui_uniform.screen_size.x - 1.0), 
-        (1.0 - (2.0 * position.y)) / egui_uniform.screen_size.y, 
-        0.0, 
-        1.0
+        2.0 * position.x / egui_uniform.screen_size.x - 1.0,
+        1.0 - 2.0 * position.y / egui_uniform.screen_size.y,
+        0.0,
+        1.0,
     );
     out.tex_coord = tex_coord;
     let srgba_color: vec4<f32> = vec4<f32>(
@@ -78,6 +61,12 @@ fn vs_main_web(
     [[location(2)]] color: u32, // color is in u8srgba
 ) -> VertexOutput {
     var out: VertexOutput;
+    out.position = vec4<f32>(
+        (2.0 * position.x) / (egui_uniform.screen_size.x - 1.0), 
+        (1.0 - (2.0 * position.y)) / egui_uniform.screen_size.y, 
+        0.0, 
+        1.0
+    );
     out.tex_coord = tex_coord;
     let srgba_color: vec4<f32> = vec4<f32>(
         f32(color & xFF), 
@@ -92,7 +81,7 @@ fn vs_main_web(
 [[group(1), binding(0)]]
 var texture: texture_2d<f32>;
 // sampler is part of uniform binding
-[[group(0), binding(1)]]
+[[group(1), binding(1)]]
 var sampler: sampler;
 
 [[stage(fragment)]]

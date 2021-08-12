@@ -7,13 +7,14 @@
 #[allow(clippy::single_component_path_imports)]
 use dylink;
 
+use deps::*;
+
 use bevy::ecs::{
     self as bevy_ecs,
     component::Component,
     prelude::*,
-    schedule::{ReportExecutionOrderAmbiguities, RunOnce, SystemDescriptor},
+    schedule::{IntoSystemDescriptor, ReportExecutionOrderAmbiguities, RunOnce},
 };
-use deps::*;
 use parking_lot::RwLock;
 use smartstring::alias::String;
 use tracing::subscriber::set_global_default as set_global_default_tracing_subscriber;
@@ -40,7 +41,7 @@ use renderer::{
     egui::{EguiCommandContext, EguiPlugin},
     instances::Model,
     light::{Light, LightBundle},
-    material::DefaultMaterial,
+    material::{AddStdMtr, DefaultStdMaterial, StdMaterialDesc},
     mesh::{AddMeshes, MeshVertex},
     msaa::MSAASettings,
     render_pass::MainRenderPassPlugin,
@@ -183,6 +184,7 @@ fn main() -> anyhow::Result<()> {
         }))
         // completes the builder.
         .finish();
+    tracing_log::LogTracer::init().unwrap();
 
     set_global_default_tracing_subscriber(subscriber)
         .expect("setting default tracing subscriber failed");
@@ -195,7 +197,7 @@ fn main() -> anyhow::Result<()> {
         .with_plugin(TransformPlugin)
         .with_plugin(RendererPlugin)
         .with_resource(MSAASettings {
-            sample_count: std::num::NonZeroU32::new(2).unwrap(),
+            sample_count: std::num::NonZeroU32::new(4).unwrap(),
         })
         .with_plugin(MainRenderPassPlugin)
         .with_plugin(EguiPlugin)
@@ -222,14 +224,15 @@ pub struct LightRotationMark;
 fn add_shit_to_draw(
     mut commands: Commands,
     mut meshes: AddMeshes,
-    default_mtr: Res<DefaultMaterial>,
+    mut materials: AddStdMtr,
+    default_mtr: Res<DefaultStdMaterial>,
 ) {
     let parent: Parent = commands
         .spawn_bundle((
             GlobalTransform::default(),
             Transform {
                 // translation: INITIAL_TRANSLATION + [50., 50., -100.].into(),
-                translation: INITIAL_TRANSLATION + [0., 0., -150.].into(),
+                translation: INITIAL_TRANSLATION + math::dvec3(0., 0., -150.),
                 ..Default::default()
             },
         ))
@@ -246,53 +249,68 @@ fn add_shit_to_draw(
     let cube_model = Model {
         visible: true,
         mesh_ref: cube_mesh.clone(),
-        mtr_ref: default_mtr.0.clone(),
+        mtr_ref: default_mtr.material.clone(),
     };
-    commands.spawn_batch(
-        (-50..50)
-            .into_iter()
-            .filter(|n| n % 5 == 0 && *n != 0)
-            .flat_map(move |row| {
-                let cube_model = cube_model.clone();
-                let parent = parent;
-                (-25..25)
-                    .into_iter()
-                    .filter(|n| n % 5 == 0 && *n != 0)
-                    .flat_map(move |column| {
-                        let cube_model = cube_model.clone();
-                        let parent = parent;
-                        (-50..50)
-                            .into_iter()
-                            .filter(|n| n % 5 == 0 && *n != 0)
-                            .map(move |depth| {
-                                (
-                                    Transform {
-                                        translation: [row as f64, column as f64, depth as f64]
-                                            .into(),
-                                        scale: [1., 1., 0.1].into(),
-                                        rotation: math::DQuat::from_rotation_z(90.),
-                                    },
-                                    GlobalTransform::default(),
-                                    cube_model.clone(),
-                                    RotationMark,
-                                    parent,
-                                )
-                            })
-                    })
-            }),
+    {
+        let moved = cube_model.clone();
+        commands.spawn_batch(
+            (-50..50)
+                .into_iter()
+                .filter(|n| n % 5 == 0 && *n != 0)
+                .flat_map(move |row| {
+                    let cube_model = moved.clone();
+                    let parent = parent;
+                    (-25..25)
+                        .into_iter()
+                        .filter(|n| n % 5 == 0 && *n != 0)
+                        .flat_map(move |column| {
+                            let cube_model = cube_model.clone();
+                            let parent = parent;
+                            (-50..50).into_iter().filter(|n| n % 5 == 0 && *n != 0).map(
+                                move |depth| {
+                                    (
+                                        Transform {
+                                            translation: [row as f64, column as f64, depth as f64]
+                                                .into(),
+                                            scale: [1., 1., 0.1].into(),
+                                            rotation: math::DQuat::from_rotation_z(90.),
+                                        },
+                                        GlobalTransform::default(),
+                                        cube_model.clone(),
+                                        RotationMark,
+                                        parent,
+                                    )
+                                },
+                            )
+                        })
+                }),
+        );
+    }
+    let tparent_mtr = materials.add_std_material(
+        StdMaterialDesc {
+            transparent: true,
+            base_color: [0.3, 0.7, 0.3, 0.5].into(),
+        },
+        "test tparent material",
     );
 
-    /* commands.spawn_bundle((
-        Transform {
-            scale: math::DVec3::ONE,
-            translation: initial_translation,
-            ..Default::default()
-        },
-        Model {
-            visible: true,
-            mesh_ref: mesh_ref.clone(),
-        },
-    )); */
+    for x in [-10., 0., 10.] {
+        commands.spawn_bundle((
+            Transform {
+                scale: math::DVec3::ONE * 5.,
+                translation: INITIAL_TRANSLATION + math::dvec3(x, 0., -10.),
+                ..Default::default()
+            },
+            GlobalTransform::default(),
+            Model {
+                visible: true,
+                mesh_ref: cube_mesh.clone(),
+                mtr_ref: tparent_mtr.clone(),
+            },
+            // parent,
+        ));
+    }
+
     let camera = commands
         .spawn_bundle(CameraBundle::new(
             Transform {
@@ -308,20 +326,20 @@ fn add_shit_to_draw(
         ))
         .id();
     commands.insert_resource(ActiveCamera(camera.clone()));
+
+    // LIGHTS
+
     commands
         .spawn_bundle(LightBundle::new(
             Light::Directional {
-                color: math::Vec4::ONE,
+                color: math::Vec4::ONE * 0.75,
             },
             Transform {
+                rotation: math::DQuat::from_rotation_y(std::f64::consts::PI * -0.5),
                 ..Default::default()
             },
         ))
-        .insert(Model {
-            visible: true,
-            mesh_ref: cube_mesh.clone(),
-            mtr_ref: default_mtr.0.clone(),
-        });
+        .insert(cube_mesh.clone());
     /*
      *.insert_bundle((
      *    Model {
@@ -362,15 +380,7 @@ fn add_shit_to_draw(
                 ..Default::default()
             },
         ))
-        .insert_bundle((
-            Model {
-                visible: true,
-                mesh_ref: cube_mesh.clone(),
-                mtr_ref: default_mtr.0.clone(),
-            },
-            LightRotationMark,
-            parent,
-        ));
+        .insert_bundle((cube_model.clone(), LightRotationMark, parent));
     commands
         .spawn_bundle(LightBundle::new(
             Light::Spot {
@@ -397,7 +407,7 @@ fn add_gltf_to_draw(mut commands: Commands, mut gltf_loader: LoadGltf) {
     commands.entity(scenes[0]).insert_bundle((
         GlobalTransform::default(),
         Transform {
-            translation: INITIAL_TRANSLATION + [0., 0., -20.].into(),
+            translation: INITIAL_TRANSLATION + math::dvec3(0., 0., -20.),
             rotation: math::DQuat::from_rotation_y(std::f64::consts::PI * 0.5),
             ..Default::default()
         },
@@ -406,14 +416,9 @@ fn add_gltf_to_draw(mut commands: Commands, mut gltf_loader: LoadGltf) {
 }
 
 fn rotate_lights_system(
-    // mut cameras: Query<&mut Transform, With<CameraProjection>>,
-    // active_camera: Res<ActiveCamera>,
     mut lights: Query<&mut Transform, With<LightRotationMark>>,
     delta_t: Res<FrameTime>,
 ) {
-    /*let mut camera_xform = cameras
-    .get_mut(active_camera.0)
-    .expect("active camera not in world"); */
     let rotator =
         math::DQuat::from_rotation_y((10. * (1. / math::DEGREE_TO_RADIAN_RATIO)) * delta_t.0);
     for mut xform in lights.iter_mut() {
@@ -504,7 +509,7 @@ fn move_camera_system(
 }
 
 fn rotate_diamonds_system(
-    triangle_xforms: Query<&mut Transform, With<RotationMark>>,
+    mut triangle_xforms: Query<&mut Transform, With<RotationMark>>,
     delta_t: Res<FrameTime>,
 ) {
     let rotator =
@@ -513,24 +518,6 @@ fn rotate_diamonds_system(
         xform.rotation = rotator * xform.rotation;
     });
 }
-
-/* fn check_visual_entts(mut visual_entts: Query<(&mut Model, &GlobalTransform)>) {
-    let map = visual_entts
-        .iter_mut()
-        // filter out the hidden items
-        .filter(|(m, ..)| m.visible)
-        // map the entts into buckets based upon the models they reference
-        .fold(HashMap::new(), |mut map, (mesh, xform)| {
-            map.entry(mesh.mesh_ref.mesh_id.clone())
-                .or_insert(vec![])
-                .push((mesh, xform));
-            map
-        });
-    for (mesh, members) in map {
-        deps::tracing::info!("mesh {:?} has {} members", mesh, members.len());
-    }
-}
- */
 
 fn draw_on_egui(egui_cmds: Res<EguiCommandContext>) {
     egui::Window::new("stuff")
@@ -680,7 +667,7 @@ impl AppBevy {
         self
     }
 
-    pub fn with_system(mut self, system: impl Into<SystemDescriptor>) -> Self {
+    pub fn with_system<Params>(mut self, system: impl IntoSystemDescriptor<Params>) -> Self {
         /*    self.schedule
         .stage(CoreStage::Startup, |schedule: &mut Schedule| {
             schedule.add_system_to_stage(StartupStage::Startup, system)
@@ -689,10 +676,10 @@ impl AppBevy {
         self
     }
 
-    pub fn with_startup_system(
+    pub fn with_startup_system<Params>(
         mut self,
         stage: StartupStage,
-        system: impl Into<SystemDescriptor>,
+        system: impl IntoSystemDescriptor<Params>,
     ) -> Self {
         self.schedule
             .stage(CoreStage::Startup, |schedule: &mut Schedule| {
@@ -717,7 +704,7 @@ impl AppBevy {
         self
     }
 
-    pub fn add_system(&mut self, system: impl Into<SystemDescriptor>) -> &mut Self {
+    pub fn add_system<Params>(&mut self, system: impl IntoSystemDescriptor<Params>) -> &mut Self {
         /*    self.schedule
         .stage(CoreStage::Startup, |schedule: &mut Schedule| {
             schedule.add_system_to_stage(StartupStage::Startup, system)
@@ -726,7 +713,10 @@ impl AppBevy {
         self
     }
 
-    pub fn add_late_update_system(&mut self, system: impl Into<SystemDescriptor>) -> &mut Self {
+    pub fn add_late_update_system<Params>(
+        &mut self,
+        system: impl IntoSystemDescriptor<Params>,
+    ) -> &mut Self {
         /*    self.schedule
         .stage(CoreStage::Startup, |schedule: &mut Schedule| {
             schedule.add_system_to_stage(StartupStage::Startup, system)
@@ -736,10 +726,10 @@ impl AppBevy {
         self
     }
 
-    pub fn add_startup_system(
+    pub fn add_startup_system<Params>(
         &mut self,
         stage: StartupStage,
-        system: impl Into<SystemDescriptor>,
+        system: impl IntoSystemDescriptor<Params>,
     ) -> &mut Self {
         self.schedule
             .stage(CoreStage::Startup, |schedule: &mut Schedule| {

@@ -31,7 +31,7 @@ impl Vertex for MeshVertex {
     fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
         wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<MeshVertex>() as wgpu::BufferAddress,
-            step_mode: wgpu::InputStepMode::Vertex,
+            step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[
                 // position
                 wgpu::VertexAttribute {
@@ -124,9 +124,9 @@ impl AddMeshes<'_> {
                 .gpu_device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     // label: Some(format!("{} index buffer", name).into()),
-                    label: Some(&name),
+                    label: Some(&format!("{} index buffer", name)),
                     contents: bytemuck::cast_slice(i),
-                    usage: wgpu::BufferUsage::INDEX,
+                    usage: wgpu::BufferUsages::INDEX,
                 }),
             // index_format: i.get_format(),
         });
@@ -134,9 +134,9 @@ impl AddMeshes<'_> {
             mesh: Mesh {
                 vertex_buffer: self.gpu_device.create_buffer_init(
                     &wgpu::util::BufferInitDescriptor {
-                        label: Some(&name),
+                        label: Some(&format!("{} vertex buffer", name)),
                         contents: bytemuck::cast_slice(vertcies),
-                        usage: wgpu::BufferUsage::VERTEX,
+                        usage: wgpu::BufferUsages::VERTEX,
                     },
                 ),
                 name,

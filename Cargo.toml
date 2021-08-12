@@ -3,9 +3,6 @@ name = "culture"
 version = "0.1.0"
 edition = "2018"
 
-[workspace]
-members = ["crates/*"]
-
 [features]
 default = ["dylink"]
 
@@ -13,9 +10,16 @@ default = ["dylink"]
 dylink = { path = "crates/dylink", optional = true }
 deps = { path = "crates/deps" }
 
+[workspace]
+members = ["crates/*"]
+resolver = "2"
+
 [profile.dev]
-debug = false
+#debug = false
 #opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+[patch."https://github.com/gfx-rs/naga"]
+naga = { path = "../naga" }
