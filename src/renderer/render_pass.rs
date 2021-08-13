@@ -264,7 +264,7 @@ impl MainRenderPassPlugin {
             let depth_stencil_state = wgpu::DepthStencilState {
                 format: DepthBufferResources::DEPTH_FORMAT,
                 depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::Less,
+                depth_compare: wgpu::CompareFunction::Greater,
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             };
@@ -348,14 +348,15 @@ impl MainRenderPassPlugin {
                     }),
                     primitive: wgpu::PrimitiveState {
                         front_face: wgpu::FrontFace::Ccw,
-                        cull_mode: Some(wgpu::Face::Back),
+                        //cull_mode: Some(wgpu::Face::Back),
+                        cull_mode: None,
                         // strip_index_format: Some(wgpu::IndexFormat::Uint16),
                         ..Default::default()
                     },
                     depth_stencil: Some(wgpu::DepthStencilState {
                         format: DepthBufferResources::DEPTH_FORMAT,
                         depth_write_enabled: false,
-                        depth_compare: wgpu::CompareFunction::Less,
+                        depth_compare: wgpu::CompareFunction::Greater,
                         stencil: wgpu::StencilState::default(),
                         bias: wgpu::DepthBiasState::default(),
                     }),
@@ -520,7 +521,8 @@ impl MainRenderPassPlugin {
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &depth_buffer_resources.texture.view,
                         depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(1.0),
+                            // clear to zero since wer'e using reverse infinite projection
+                            load: wgpu::LoadOp::Clear(0.0),
                             store: true,
                         }),
                         stencil_ops: None,

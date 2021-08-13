@@ -413,7 +413,8 @@ fn fs_main_transparent(in: VertexOutput) ->  TransparentFragOutput {
 
     // premultiply alpha
     out.color = vec4<f32>(out.color.rgb * out.color.a, out.color.a);
-    let w = woit_w7(in.proj_pos.z, out.color.a);
+    // we're using reverse z
+    let w = woit_w7(1.0 - in.proj_pos.z, out.color.a);
 
 //    let z = in.proj_pos.z;
 //    let w = max(min(max(max(out.color.r, out.color.g), out.color.b) * out.color.a, 1.0), out.color.a) *
@@ -449,7 +450,7 @@ fn vs_woit_resolve([[builtin(vertex_index)]] in_vertex_index: u32) -> [[builtin(
     } else { 
         pos = big_triangle[2u];
     }
-    return vec4<f32>(pos, 0.0, 1.0);
+    return vec4<f32>(pos, 1.0, 1.0);
 }
 
 // TODO: discard if alpha is greater than one

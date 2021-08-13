@@ -185,7 +185,7 @@ impl CameraProjection {
                 /* OPENGL_TO_WGPU_MATRIX
                  *
                 math::DMat4::perspective_rh_gl(*vertical_fov_radians, *aspect_ratio, *near, *far) */
-                math::DMat4::perspective_rh(*vertical_fov_radians, *aspect_ratio, *near, *far)
+                math::DMat4::perspective_infinite_reverse_rh(*vertical_fov_radians, *aspect_ratio, *near) 
             }
         }
     }
