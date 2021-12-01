@@ -141,9 +141,7 @@ fn vs_main(
 
 // -- FRAGMENT SHADER STUFF
 
-// [[stage(fragment)]]
-// fn fs_main_gooch(in: VertexOutput) -> [[location(0)]] vec4<f32> {
-fn fs_main_gooch(in: VertexOutput) -> vec4<f32> {
+fn gooch_shading(in: VertexOutput) -> vec4<f32> {
     // interpolation can denormalize the normal vectors
     let normal = normalize(in.normal);
     let color = vec3<f32>(1.0, 0.5, 0.5); 
@@ -169,7 +167,7 @@ fn fs_main_gooch(in: VertexOutput) -> vec4<f32> {
     return vec4<f32>((s * highlight) +  (1.0 - s) * ((t * warm) + ((1.0 - t)* cool )), 1.0);
 }
 
-fn fs_main(in: VertexOutput) -> vec4<f32> {
+fn shading(in: VertexOutput) -> vec4<f32> {
     
     let surface_color: vec3<f32> = material.base_color.rgb; 
 
@@ -340,7 +338,7 @@ fn fs_main(in: VertexOutput) -> vec4<f32> {
 
 [[stage(fragment)]]
 fn fs_main_opaque(in: VertexOutput) -> [[location(0)]] vec4<f32> {
-    return fs_main(in);
+    return shading(in);
 }
 
 struct TransparentFragOutput{
@@ -348,39 +346,39 @@ struct TransparentFragOutput{
     [[location(1)]] alpha: vec4<f32>;
 };
 
-fn woit_w1(z: f32, _: f32) -> f32 {
+fn wboit_w1(z: f32, _: f32) -> f32 {
     return clamp(
-        10.0 / (pow(10.0, -5.0) + pow(z / 5.0, 2.0) + pow(z / 200.0, 6.0)),
-        pow(10.0, -2.0),
-        3.0 * pow(10.0, 3.0),
+        10.0 / (0.00001 + pow(z / 5.0, 2.0) + pow(z / 200.0, 6.0)),
+        0.01,
+        3000.0
     );
 }
 
-fn woit_w2(z: f32, _: f32) -> f32 {
+fn wboit_w2(z: f32, _: f32) -> f32 {
     return clamp(
-        10.0 / (pow(10.0, -5.0) + pow(z / 10.0, 3.0) + pow(z / 200.0, 6.0)),
-        pow(10.0, -2.0),
-        3.0 * pow(10.0, 3.0),
+        10.0 / (0.00001 + pow(z / 10.0, 3.0) + pow(z / 200.0, 6.0)),
+        0.01,
+        3000.0
     );
 }
 
-fn woit_w3(z: f32, _: f32) -> f32 {
+fn wboit_w3(z: f32, _: f32) -> f32 {
     return clamp(
-        0.03 / (pow(10.0, -5.0) + pow(z / 200.0, 6.0)),
-        pow(10.0, -2.0),
-        3.0 * pow(10.0, 3.0),
+        0.03 / (0.00001 + pow(z / 200.0, 6.0)),
+        0.01,
+        3000.0
     );
 }
 
 // hopeless
-fn woit_w4(z: f32, _: f32) -> f32 {
+fn wboit_w4(z: f32, _: f32) -> f32 {
     return max(
         pow(10.0, -2.0),
-        (3.0 * pow(10.0, 3.0)) * pow(1.0 - z, 3.0)
+        3000.0 * pow(1.0 - z, 3.0)
     );
 }
 
-fn woit_w5(z: f32, a: f32) -> f32 {
+fn wboit_w5(z: f32, a: f32) -> f32 {
     let a = min(a, 1.0) * 8.0 + 0.01;
     let a = a * a * a;
     let b = z * 0.95 + 1.0;
@@ -388,7 +386,7 @@ fn woit_w5(z: f32, a: f32) -> f32 {
     return clamp(a * b * 100000000.0, 0.02, 300.0);
 }
 
-fn woit_w6(z: f32, a: f32) -> f32 {
+fn wboit_w6(z: f32, a: f32) -> f32 {
     let a = min(a * 10.0, 1.0) + 0.01;
     let a = a * a * a;
     let b = 1.0 - z * 1.0;
@@ -396,25 +394,35 @@ fn woit_w6(z: f32, a: f32) -> f32 {
     return clamp(a * b * 9000000.0, 0.02, 300.0);
 }
 
-fn woit_w7(z: f32, _: f32) -> f32 {
+fn wboit_w7(z: f32, _: f32) -> f32 {
     let a = 1.0 - z; 
     let a = a * a;
-    return max(0.01, 30000.0 * a);
+    return max(0.01, 3000000.0 * a);
 }
 
-fn woit_w8(z: f32, a: f32) -> f32 {
+fn wboit_w8(z: f32, a: f32) -> f32 {
    return pow(a + 0.01, 4.0) + max(0.01, min(3.0 * 1000., 100.0 / (0.00001 + pow(abs(z) / 10.0, 3.0) + pow(abs(z) / 200.0, 6.0))));  
 }
+
+fn wboit_w9(z: f32, a: f32) -> f32 {
+    let a = min(a * 10.0, 1.0) + 0.01;
+    let a = a * a * a;
+    // let b = 1.0 - (z * 2000.0);
+    let b = z;
+    let b = b * b;
+    return clamp(a * b * 9000000.0, 0.02, 300.0);
+}
+
 
 [[stage(fragment)]]
 fn fs_main_transparent(in: VertexOutput) ->  TransparentFragOutput {
     var out: TransparentFragOutput;
-    out.color = fs_main(in);
-
+    out.color = shading(in);
+    out.color.a = 0.75;
     // premultiply alpha
     out.color = vec4<f32>(out.color.rgb * out.color.a, out.color.a);
     // we're using reverse z
-    let w = woit_w7(1.0 - in.proj_pos.z, out.color.a);
+    let w = wboit_w7(1.0 + in.proj_pos.z, out.color.a);
 
 //    let z = in.proj_pos.z;
 //    let w = max(min(max(max(out.color.r, out.color.g), out.color.b) * out.color.a, 1.0), out.color.a) *
@@ -425,13 +433,13 @@ fn fs_main_transparent(in: VertexOutput) ->  TransparentFragOutput {
     return out;
 }
 
-// BIND GROUP - WOIT RESOLVE BIND
+// BIND GROUP - WBOIT RESOLVE BIND
 
 [[group(0), binding(0)]]
-var woit_accum: texture_multisampled_2d<f32>;
+var wboit_accum: texture_multisampled_2d<f32>;
 
 [[group(0), binding(1)]]
-var woit_revealage: texture_multisampled_2d<f32>;
+var wboit_revealage: texture_multisampled_2d<f32>;
 
 let big_triangle: array<vec2<f32>, 3> = array<vec2<f32>, 3>(
     vec2<f32>(0.0, 7.0),
@@ -440,7 +448,7 @@ let big_triangle: array<vec2<f32>, 3> = array<vec2<f32>, 3>(
 );
 
 [[stage(vertex)]]
-fn vs_woit_resolve([[builtin(vertex_index)]] in_vertex_index: u32) -> [[builtin(position)]] vec4<f32> {
+fn vs_wboit_resolve([[builtin(vertex_index)]] in_vertex_index: u32) -> [[builtin(position)]] vec4<f32> {
     var pos: vec2<f32>;
     // FIXME: please
     if (in_vertex_index == 0u){
@@ -455,14 +463,14 @@ fn vs_woit_resolve([[builtin(vertex_index)]] in_vertex_index: u32) -> [[builtin(
 
 // TODO: discard if alpha is greater than one
 [[stage(fragment)]]
-fn fs_woit_resolve(
+fn fs_wboit_resolve(
     [[builtin(position)]] coord: vec4<f32>, 
 ) -> [[location(0)]] vec4<f32> {
-    let r = textureLoad(woit_revealage, vec2<i32>(coord.xy), 0).x; 
+    let r = textureLoad(wboit_revealage, vec2<i32>(coord.xy), 0).x; 
     if (r >= 1.0){
         discard;
     }
-    var accum = textureLoad(woit_accum, vec2<i32>(coord.xy), 0); 
+    var accum = textureLoad(wboit_accum, vec2<i32>(coord.xy), 0); 
     if (isInf(max(max(abs(accum.r), abs(accum.g)), abs(accum.b)))){
         accum = vec4<f32>(accum.a);
     }

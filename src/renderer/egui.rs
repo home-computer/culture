@@ -300,12 +300,11 @@ impl EguiRenderPassResources {
             egui::TextureId::User(id) => {
                 let id = id as usize;
                 assert!(id < self.user_textures.len());
-                &(self
-                    .user_textures
+                self.user_textures
                     .get(id)
                     .unwrap_or_else(|| panic!("user texture {} not found", id))
                     .as_ref()
-                    .unwrap_or_else(|| panic!("user texture {} freed", id)))
+                    .unwrap_or_else(|| panic!("user texture {} freed", id))
             }
         }
     }
@@ -548,16 +547,14 @@ impl EguiPlugin {
         let uniform_bind_group = gpu_device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("egui_uniform_bind_group"),
             layout: &uniform_bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &uniform_buffer.buffer,
-                        offset: 0,
-                        size: None,
-                    }),
-                },
-            ],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &uniform_buffer.buffer,
+                    offset: 0,
+                    size: None,
+                }),
+            }],
         });
 
         let texture_bind_group_layout =
@@ -644,7 +641,7 @@ impl EguiPlugin {
                             operation: wgpu::BlendOperation::Add,
                         },
                     }),
-                    format: swap_chain_desc.format.clone(),
+                    format: swap_chain_desc.format,
                     write_mask: wgpu::ColorWrites::ALL,
                 }],
             }),
@@ -837,7 +834,7 @@ impl EguiPlugin {
                 buffer.size = data.len();
                 buffer.buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some(format!("egui_{}_buffer", name).as_str()),
-                    contents: &data,
+                    contents: data,
                     usage: storage | wgpu::BufferUsages::COPY_DST,
                 });
             } else {

@@ -244,15 +244,29 @@ fn add_shit_to_draw(
         // Some(Indices::U32(&[0, 1, 2, 2, 3, 0])),
         Some(&CUBE_INDICES[..]),
     );
-    // clone reference to move it since we'll be
-    // needing the cube later on
+
+    let tparent_mtr = materials.add_std_material(
+        StdMaterialDesc {
+            transparent: true,
+            base_color: [0.3, 0.7, 0.3, 0.5].into(),
+        },
+        "test tparent material",
+    );
+
     let cube_model = Model {
         visible: true,
         mesh_ref: cube_mesh.clone(),
         mtr_ref: default_mtr.material.clone(),
     };
+
+    let tparent_cube_model = Model {
+        visible: true,
+        mesh_ref: cube_mesh.clone(),
+        mtr_ref: tparent_mtr.clone(),
+    };
+
     {
-        let moved = cube_model.clone();
+        let moved = tparent_cube_model.clone();
         commands.spawn_batch(
             (-50..50)
                 .into_iter()
@@ -286,13 +300,6 @@ fn add_shit_to_draw(
                 }),
         );
     }
-    let tparent_mtr = materials.add_std_material(
-        StdMaterialDesc {
-            transparent: true,
-            base_color: [0.3, 0.7, 0.3, 0.5].into(),
-        },
-        "test tparent material",
-    );
 
     for x in [-10., 0., 10.] {
         commands.spawn_bundle((
@@ -317,22 +324,17 @@ fn add_shit_to_draw(
                 translation: INITIAL_TRANSLATION,
                 ..Default::default()
             },
-            CameraProjection::Perspective {
-                far: 1000.,
-                near: 0.1,
-                aspect_ratio: 1.,
-                vertical_fov_radians: 40. * (1.0 / math::DEGREE_TO_RADIAN_RATIO),
-            },
+            CameraProjection::default(),
         ))
         .id();
-    commands.insert_resource(ActiveCamera(camera.clone()));
+    commands.insert_resource(ActiveCamera(camera));
 
     // LIGHTS
 
     commands
         .spawn_bundle(LightBundle::new(
             Light::Directional {
-                color: math::Vec4::ONE * 0.75,
+                color: math::Vec4::ONE,
             },
             Transform {
                 rotation: math::DQuat::from_rotation_y(std::f64::consts::PI * -0.5),

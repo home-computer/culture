@@ -292,7 +292,7 @@ pub mod systems {
         cmd_queue.write_buffer(
             &active_light_resources.uniform_buffer,
             0,
-            &LightUniforms {
+            LightUniforms {
                 directional: DirectionalLights {
                     count: directional_light_count as u32,
                     lights: directional_lights,

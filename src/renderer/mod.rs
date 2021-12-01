@@ -34,7 +34,7 @@ pub mod mesh;
 pub mod msaa;
 pub mod render_pass;
 pub mod texture;
-pub mod woit;
+pub mod wboit;
 
 #[derive(Default)]
 pub struct ActiveRenderContext {
@@ -248,8 +248,8 @@ fn resize_event_handler(
     mut depth_buffer_resources: ResMut<DepthBufferResources>,
     msaa_settings: Option<Res<msaa::MSAASettings>>,
     mut msaa_resources: ResMut<msaa::MSAAResources>,
-    mut woit_resoruces: ResMut<woit::WoitResources>,
-    mut egui_resources: ResMut<egui::EguiRenderPassResources>,
+    mut wboit_resoruces: ResMut<wboit::WboitResources>,
+    egui_resources: ResMut<egui::EguiRenderPassResources>,
 ) {
     if let Some(SurfaceResizeEvent(surface_size)) = resize_events.iter().last() {
         //  if let Some(SurfaceResizeEvent(surface_size)) = surface_size {
@@ -285,7 +285,8 @@ fn resize_event_handler(
             &swap_chain_desc,
             msaa_settings.sample_count,
         );
-        *woit_resoruces = woit::WoitResources::new(&msaa_settings, &gpu_device, &swap_chain_desc);
+        *wboit_resoruces =
+            wboit::WboitResources::new(&msaa_settings, &gpu_device, &swap_chain_desc);
         cmd_queue.write_buffer(
             &egui_resources.uniform_buffer.buffer,
             0,

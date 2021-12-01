@@ -194,12 +194,12 @@ pub mod systems {
                 // make a new bucket if none found
                 let mesh_buckets = mtr_buckets
                     .entry(model.mtr_ref.material_id.clone())
-                    .or_insert(HashMap::new());
+                    .or_insert_with(HashMap::new);
                 // get the bucket for the specific mesh under the current material
                 // make a new bucket if none found
                 let vec = mesh_buckets
                     .entry(model.mesh_ref.mesh_id.clone())
-                    .or_insert(vec![]);
+                    .or_insert_with(Vec::new);
                 vec.push((model, xform));
                 visible_objects_count += 1;
                 mtr_buckets
@@ -219,17 +219,20 @@ pub mod systems {
 
             // if size was zero
             instancing_resouces.instance_buffer_desc.size =
-                    (2 * visible_objects_count * INSTANCE_RAW_MEM_SIZE) as u64;
-                /*if buffer_size == wgpu::BufferAddress::MIN {
-                    // just allocate what's enough
-                    (visible_objects_count * INSTANCE_RAW_MEM_SIZE) as u64
-                } else {
-                    // double the size
-                    buffer_size * 2
-                };*/
+                (2 * visible_objects_count * INSTANCE_RAW_MEM_SIZE) as u64;
+            /*if buffer_size == wgpu::BufferAddress::MIN {
+                // just allocate what's enough
+                (visible_objects_count * INSTANCE_RAW_MEM_SIZE) as u64
+            } else {
+                // double the size
+                buffer_size * 2
+            };*/
             instancing_resouces.instance_buffer =
                 gpu_device.create_buffer(&instancing_resouces.instance_buffer_desc);
-            tracing::trace!("recreating instance_buffer with size: {:?}", instancing_resouces.instance_buffer_desc.size);
+            tracing::trace!(
+                "recreating instance_buffer with size: {:?}",
+                instancing_resouces.instance_buffer_desc.size
+            );
         }
         let mut data = Vec::with_capacity(visible_objects_count);
 

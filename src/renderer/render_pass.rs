@@ -21,7 +21,7 @@ use super::{
     mesh::{MeshVertex, Vertex},
     msaa,
     texture::DepthBufferResources,
-    woit, ActiveRenderContext, RenderStage,
+    wboit, ActiveRenderContext, RenderStage,
 };
 
 //pub struct RenderPipeline {
@@ -40,7 +40,7 @@ pub struct MainRenderPass {
     pub clear_color: wgpu::Color,
     pub opaque_pipeline: wgpu::RenderPipeline,
     pub transparent_pipeline: wgpu::RenderPipeline,
-    pub woit_resolve_pipeline: wgpu::RenderPipeline,
+    pub wboit_resolve_pipeline: wgpu::RenderPipeline,
 }
 
 pub struct MainRenderPassPlugin;
@@ -61,7 +61,7 @@ impl MainRenderPassPlugin {
                 gpu_device.create_bind_group_layout(&CamUniform::BIND_GROUP_LAYOUT_DESC);
             let uniform_buffer = gpu_device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("CamUniform buffer"),
-                contents: &bytemuck::bytes_of(&CamUniform::default()),
+                contents: bytemuck::bytes_of(&CamUniform::default()),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             });
             let bind_group = gpu_device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -84,7 +84,7 @@ impl MainRenderPassPlugin {
                 gpu_device.create_bind_group_layout(&LightUniforms::LIGHT_BIND_GROUP_LAYOUT_DESC);
             let uniform_buffer = gpu_device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("LightUniform buffer"),
-                contents: &LightUniforms::zeroed().as_byte_slice(),
+                contents: LightUniforms::zeroed().as_byte_slice(),
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             });
             let bind_group = gpu_device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -100,7 +100,7 @@ impl MainRenderPassPlugin {
                         binding: 0,
                         resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                             buffer: &uniform_buffer,
-                            offset: 0 as wgpu::BufferAddress,
+                            offset: 0,
                             size: Some(
                                 std::num::NonZeroU64::new(
                                     std::mem::size_of::<DirectionalLights>() as u64
@@ -232,10 +232,10 @@ impl MainRenderPassPlugin {
         let std_material_bind_group_layout =
             gpu_device.create_bind_group_layout(&StdMaterial::BIND_GROUP_LAYOUT_DESC);
 
-        let woit_resoruces =
-            woit::WoitResources::new(&msaa_settings, &gpu_device, &swap_chain_desc);
+        let wboit_resoruces =
+            wboit::WboitResources::new(&msaa_settings, &gpu_device, &swap_chain_desc);
 
-        let (opaque_pipeline, transparent_pipeline, woit_resolve_pipeline) = {
+        let (opaque_pipeline, transparent_pipeline, wboit_resolve_pipeline) = {
             let shader_handle = {
                 let shader_path = PathBuf::from("shaders/shader.wgsl");
                 let shader_source: PlaintextFile =
@@ -281,14 +281,14 @@ impl MainRenderPassPlugin {
                     label: Some("main_opaque_pipeline"),
                     layout: Some(&std_layout),
                     vertex: wgpu::VertexState {
-                        module: &shader,
+                        module: shader,
                         entry_point: "vs_main",
                         buffers: &[MeshVertex::desc(), InstanceRaw::desc()],
                     },
                     fragment: Some(wgpu::FragmentState {
-                        module: &shader,
+                        module: shader,
                         entry_point: "fs_main_opaque",
-                        targets: &[swap_chain_desc.format.clone().into()],
+                        targets: &[swap_chain_desc.format.into()],
                     }),
                     primitive: wgpu::PrimitiveState {
                         front_face: wgpu::FrontFace::Ccw,
@@ -297,19 +297,19 @@ impl MainRenderPassPlugin {
                         ..Default::default()
                     },
                     depth_stencil: Some(depth_stencil_state.clone()),
-                    multisample: multisample_state.clone(),
+                    multisample: multisample_state,
                 }),
                 // transparent pipeline
                 gpu_device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("main_transparent_pipeline"),
                     layout: Some(&std_layout),
                     vertex: wgpu::VertexState {
-                        module: &shader,
+                        module: shader,
                         entry_point: "vs_main",
                         buffers: &[MeshVertex::desc(), InstanceRaw::desc()],
                     },
                     fragment: Some(wgpu::FragmentState {
-                        module: &shader,
+                        module: shader,
                         entry_point: "fs_main_transparent",
                         targets: &[
                             wgpu::ColorTargetState {
@@ -326,7 +326,7 @@ impl MainRenderPassPlugin {
                                     },
                                 }),
                                 write_mask: wgpu::ColorWrites::ALL,
-                                format: swap_chain_desc.format.clone(),
+                                format: swap_chain_desc.format,
                             },
                             wgpu::ColorTargetState {
                                 blend: Some(wgpu::BlendState {
@@ -342,7 +342,7 @@ impl MainRenderPassPlugin {
                                     },
                                 }),
                                 write_mask: wgpu::ColorWrites::ALL,
-                                format: woit::OIT_REVEALAGE_TEXTURE_FORMAT,
+                                format: wboit::OIT_REVEALAGE_TEXTURE_FORMAT,
                             },
                         ],
                     }),
@@ -360,26 +360,26 @@ impl MainRenderPassPlugin {
                         stencil: wgpu::StencilState::default(),
                         bias: wgpu::DepthBiasState::default(),
                     }),
-                    multisample: multisample_state.clone(),
+                    multisample: multisample_state,
                 }),
-                // woit resolve pipeline
+                // wboit resolve pipeline
                 gpu_device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("woit_resolve_pipeline"),
+                    label: Some("wboit_resolve_pipeline"),
                     layout: Some(&gpu_device.create_pipeline_layout(
                         &wgpu::PipelineLayoutDescriptor {
-                            label: Some("woit_resolve_pipeline_layout"),
-                            bind_group_layouts: &[&woit_resoruces.woit_texture_bindg_layout],
+                            label: Some("wboit_resolve_pipeline_layout"),
+                            bind_group_layouts: &[&wboit_resoruces.wboit_texture_bindg_layout],
                             push_constant_ranges: &[],
                         },
                     )),
                     vertex: wgpu::VertexState {
-                        module: &shader,
-                        entry_point: "vs_woit_resolve",
+                        module: shader,
+                        entry_point: "vs_wboit_resolve",
                         buffers: &[],
                     },
                     fragment: Some(wgpu::FragmentState {
-                        module: &shader,
-                        entry_point: "fs_woit_resolve",
+                        module: shader,
+                        entry_point: "fs_wboit_resolve",
                         targets: &[wgpu::ColorTargetState {
                             blend: Some(wgpu::BlendState {
                                 color: wgpu::BlendComponent {
@@ -394,7 +394,7 @@ impl MainRenderPassPlugin {
                                 },
                             }),
                             write_mask: wgpu::ColorWrites::ALL,
-                            format: swap_chain_desc.format.clone(),
+                            format: swap_chain_desc.format,
                         }],
                     }),
                     primitive: wgpu::PrimitiveState {
@@ -405,19 +405,19 @@ impl MainRenderPassPlugin {
                     },
                     // FIXME: figure out which OIT pipeline needs the depth and multisample
                     // stuff
-                    depth_stencil: Some(depth_stencil_state.clone()),
-                    multisample: multisample_state.clone(),
+                    depth_stencil: Some(depth_stencil_state),
+                    multisample: multisample_state,
                 }),
             )
         };
         let default_material = {
             let desc = StdMaterialDesc {
                 transparent: false,
-                base_color: [1., 0.5, 0.5, 0.5].into(),
+                base_color: [1., 0.5, 0.5, 1.0].into(),
             };
             let raw_buffer = gpu_device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("default_material_raw"),
-                contents: &bytemuck::bytes_of(&StdMaterialRaw::from(desc.clone())),
+                contents: bytemuck::bytes_of(&StdMaterialRaw::from(desc.clone())),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             });
             DefaultStdMaterial {
@@ -449,7 +449,7 @@ impl MainRenderPassPlugin {
             MainRenderPass {
                 opaque_pipeline,
                 transparent_pipeline,
-                woit_resolve_pipeline,
+                wboit_resolve_pipeline,
                 clear_color: wgpu::Color::BLACK,
                 //clear_color: wgpu::Color {
                 //a: 1.,
@@ -466,7 +466,7 @@ impl MainRenderPassPlugin {
         commands.insert_resource(msaa_resources);
         commands.insert_resource(instancing_resouces);
         commands.insert_resource(default_material);
-        commands.insert_resource(woit_resoruces);
+        commands.insert_resource(wboit_resoruces);
     }
 
     #[allow(clippy::too_many_arguments, unused_parens)]
@@ -480,22 +480,27 @@ impl MainRenderPassPlugin {
         depth_buffer_resources: Res<DepthBufferResources>,
         instancing_resouces: Res<InstancingResources>,
         msaa_resources: Res<msaa::MSAAResources>, // models: Query<(&Model)>,
-        woit_resources: Res<woit::WoitResources>,
+        wboit_resources: Res<wboit::WboitResources>,
+        // mut transparent_materials: Vec<&InstancedMaterial>,
     ) {
         // we use the framebuffer and reinsert it after
         // users are dropped
         let swapchain_frame = active_render_context.swapchain_frame.take().unwrap();
         {
             // opaque pass
+
+            // FIXME: cache array
             let mut transparent_materials = Vec::new();
             let cmd_encoder = active_render_context.cmd_encoder.as_mut().unwrap();
 
+            // the opaque pass
             cmd_encoder.push_debug_group("opaque render pass");
             {
                 // if msaa is enabled, draw to that frame buffer and resolve to the
                 // swapchain buffer
                 let framebuffer_attachment = {
                     let ops = wgpu::Operations {
+                        //clear the frame buffer
                         load: wgpu::LoadOp::Clear(main_pass.clear_color),
                         store: true,
                     };
@@ -534,16 +539,19 @@ impl MainRenderPassPlugin {
                 render_pass.set_bind_group(1, &active_light_resources.bind_group, &[]);
                 render_pass.pop_debug_group();
 
+                render_pass.set_pipeline(&main_pass.opaque_pipeline);
+                render_pass.set_vertex_buffer(1, instancing_resouces.instance_buffer.slice(..));
+
                 render_pass.push_debug_group("drawing models");
                 let mut draw_calls = 0;
-                render_pass.set_vertex_buffer(1, instancing_resouces.instance_buffer.slice(..));
-                render_pass.set_pipeline(&main_pass.opaque_pipeline);
                 for (_, i_material) in materials.iter() {
-                    i_material.material.ready_render_pass(&mut render_pass);
                     if i_material.material.is_transparent() {
                         transparent_materials.push(i_material);
                         continue;
                     }
+
+                    i_material.material.ready_render_pass(&mut render_pass);
+
                     for (mesh_id, instances_range) in i_material.mesh_id_to_range.iter() {
                         if let Some(i_mesh) = meshes.get_from_id(mesh_id) {
                             render_pass.insert_debug_marker(
@@ -581,21 +589,8 @@ impl MainRenderPassPlugin {
                         }
                     }
                 }
-                deps::tracing::trace!("{} opaque draw calls", draw_calls);
-                /* for (model) in models.iter().filter(|mesh| mesh.visible) {
-                    let mesh = opaque_meshs.get_from_id(&model.mesh_ref.mesh_id).unwrap();
-                    render_pass.insert_debug_marker(
-                        format!(
-                            "setting vertex buffer slot: {} mesh name: {:?}",
-                            0, mesh.mesh.name
-                        )
-                        .as_str(),
-                    );
-                    render_pass.set_vertex_buffer(0, mesh.mesh.vertex_buffer.slice(..));
-                    render_pass.insert_debug_marker("Draw!");
-                    render_pass.draw(0..mesh.mesh.vertex_count, 0..1);
-                } */
                 render_pass.pop_debug_group();
+                deps::tracing::trace!("{} opaque draw calls", draw_calls);
             }
             cmd_encoder.pop_debug_group();
             cmd_encoder.push_debug_group("transparent render pass");
@@ -604,22 +599,19 @@ impl MainRenderPassPlugin {
                     label: Some("transparent_pass"),
                     color_attachments: &[
                         wgpu::RenderPassColorAttachment {
-                            view: &woit_resources.accum_texture.view,
+                            view: &wboit_resources.accum_texture.view,
                             ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(wgpu::Color {
-                                    r: 0.,
-                                    g: 0.,
-                                    b: 0.,
-                                    a: 0.,
-                                }),
+                                // clear to zero for blending to work correctly
+                                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                                 store: true,
                             },
                             resolve_target: None,
                         },
                         wgpu::RenderPassColorAttachment {
-                            view: &woit_resources.revealage_texture.view,
+                            view: &wboit_resources.revealage_texture.view,
                             ops: wgpu::Operations {
                                 load: wgpu::LoadOp::Clear(wgpu::Color {
+                                    // clear to zero for blending to work correctly
                                     r: 1.,
                                     ..Default::default()
                                 }),
@@ -630,8 +622,12 @@ impl MainRenderPassPlugin {
                     ],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &depth_buffer_resources.texture.view,
+                        // we read from the depth buffer to avoid work if opaque object is
+                        // occulding
                         depth_ops: Some(wgpu::Operations {
+                            // don't clear the depth buffer
                             load: wgpu::LoadOp::Load,
+                            // but we don't write to it, transparent objects are blended if visible (not discarded)
                             store: false,
                         }),
                         stencil_ops: None,
@@ -643,10 +639,11 @@ impl MainRenderPassPlugin {
                 render_pass.set_bind_group(1, &active_light_resources.bind_group, &[]);
                 render_pass.pop_debug_group();
 
-                render_pass.push_debug_group("drawing models");
-                let mut draw_calls = 0;
                 render_pass.set_vertex_buffer(1, instancing_resouces.instance_buffer.slice(..));
                 render_pass.set_pipeline(&main_pass.transparent_pipeline);
+
+                render_pass.push_debug_group("drawing models");
+                let mut draw_calls = 0;
                 for i_material in transparent_materials.into_iter() {
                     i_material.material.ready_render_pass(&mut render_pass);
                     for (mesh_id, instances_range) in i_material.mesh_id_to_range.iter() {
@@ -690,12 +687,13 @@ impl MainRenderPassPlugin {
                 render_pass.pop_debug_group();
             }
             cmd_encoder.pop_debug_group();
-            cmd_encoder.push_debug_group("woit resolve pass");
+            cmd_encoder.push_debug_group("wboit resolve pass");
             {
                 // if msaa is enabled, draw to that frame buffer and resolve to the
                 // swapchain buffer
                 let framebuffer_attachment = {
                     let ops = wgpu::Operations {
+                        // don't clear the frame buffer
                         load: wgpu::LoadOp::Load,
                         store: true,
                     };
@@ -721,15 +719,16 @@ impl MainRenderPassPlugin {
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &depth_buffer_resources.texture.view,
                         depth_ops: Some(wgpu::Operations {
+                            // don't clear the depth buffer
                             load: wgpu::LoadOp::Load,
-                            store: true,
+                            store: false,
                         }),
                         stencil_ops: None,
                     }),
                 });
 
-                render_pass.set_pipeline(&main_pass.woit_resolve_pipeline);
-                render_pass.set_bind_group(0, &woit_resources.woit_texture_bindg, &[]);
+                render_pass.set_pipeline(&main_pass.wboit_resolve_pipeline);
+                render_pass.set_bind_group(0, &wboit_resources.wboit_texture_bindg, &[]);
                 render_pass.draw(0..3, 0..1);
             }
             cmd_encoder.pop_debug_group();

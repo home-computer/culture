@@ -79,10 +79,6 @@ impl StdMaterial {
     }
 }
 impl Material for StdMaterial {
-    /* fn bind_group_layout(&self) -> &'static wgpu::BindGroupLayoutDescriptor<'static> {
-        &Self::BIND_GROUP_LAYOUT_DESC
-    } */
-
     fn is_transparent(&self) -> bool {
         self.desc.transparent
     }
@@ -118,7 +114,7 @@ impl AddStdMtr<'_> {
             .gpu_device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(&format!("{} uniform buffer", name)),
-                contents: &bytemuck::bytes_of(&StdMaterialRaw::from(desc.clone())),
+                contents: bytemuck::bytes_of(&StdMaterialRaw::from(desc.clone())),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             });
         InstancedMaterialRef::new(

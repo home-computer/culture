@@ -49,7 +49,7 @@ pub enum CameraProjection {
     },
     Perspective {
         near: f64, // hither
-        far: f64,  // yon
+        // far: f64,  // yon
         vertical_fov_radians: f64,
         aspect_ratio: f64,
     },
@@ -57,8 +57,8 @@ pub enum CameraProjection {
 impl Default for CameraProjection {
     fn default() -> Self {
         CameraProjection::Perspective {
-            far: 10.,
-            near: 0.,
+            // far: 10.,
+            near: 0.01,
             aspect_ratio: 1.,
             vertical_fov_radians: 40. * (1.0 / math::DEGREE_TO_RADIAN_RATIO),
         }
@@ -170,7 +170,7 @@ impl CameraProjection {
             }
             CameraProjection::Perspective {
                 near,
-                far,
+                // far,
                 vertical_fov_radians,
                 aspect_ratio,
             } => {
@@ -185,7 +185,11 @@ impl CameraProjection {
                 /* OPENGL_TO_WGPU_MATRIX
                  *
                 math::DMat4::perspective_rh_gl(*vertical_fov_radians, *aspect_ratio, *near, *far) */
-                math::DMat4::perspective_infinite_reverse_rh(*vertical_fov_radians, *aspect_ratio, *near) 
+                math::DMat4::perspective_infinite_reverse_rh(
+                    *vertical_fov_radians,
+                    *aspect_ratio,
+                    *near,
+                )
             }
         }
     }
@@ -274,7 +278,6 @@ fn feature() {
         .collect::<Vec<_>>();
 
     let proj = CameraProjection::Perspective {
-        far: 100.,
         near: 0.,
         aspect_ratio: 1.,
         vertical_fov_radians: 40. * (1.0 / math::DEGREE_TO_RADIAN_RATIO),
