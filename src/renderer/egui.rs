@@ -3,27 +3,23 @@
 
 use std::{borrow::Cow, ops::Deref, path::PathBuf};
 
-use deps::{
-    bevy::ecs::{self as bevy_ecs, prelude::*},
-    bytemuck,
-    egui::{
-        self,
-        math::{pos2, vec2},
-        paint::ClippedShape,
-        ClippedMesh, CtxRef, Key,
-    },
-    wgpu::{self, util::DeviceExt},
-    winit::{self, event::*},
+use deps::*;
+
+use bevy::ecs::{self as bevy_ecs, prelude::*};
+use egui::{
+    self,
+    math::{pos2, vec2},
+    paint::ClippedShape,
+    ClippedMesh, CtxRef, Key,
 };
+use wgpu::{self, util::DeviceExt};
+use winit::{self, event::*};
+
 #[cfg(feature = "clipboard")]
-use deps::{
-    clipboard::{ClipboardContext, ClipboardProvider},
-    webbrowser,
-};
+use clipboard::{ClipboardContext, ClipboardProvider};
 
 use crate::{
     asset::{AssetId, AssetMaster, AssetStorage, PlaintextFile},
-    event::EventReader,
     math, AppBevy, CoreStage, Plugin, Time, WinitEvent,
 };
 
@@ -484,7 +480,7 @@ impl EguiPlugin {
     ) {
         winit_events
             .iter()
-            .for_each(|e| egui_platform.handle_event(e));
+            .for_each(|e| egui_platform.handle_event(&e.0));
         egui_platform.begin_frame();
         active_context.0 = egui_platform.context();
     }
@@ -512,7 +508,7 @@ impl EguiPlugin {
     #[allow(clippy::too_many_arguments)]
     pub fn setup_egui_pass(
         mut commands: Commands,
-        swap_chain_desc: Res<wgpu::SwapChainDescriptor>,
+        surface_config: Res<wgpu::SurfaceConfiguration>,
         gpu_device: Res<wgpu::Device>,
         asset_master: Res<AssetMaster>,
         mut shaders_assets: ResMut<AssetStorage<wgpu::ShaderModule>>,
@@ -641,7 +637,7 @@ impl EguiPlugin {
                             operation: wgpu::BlendOperation::Add,
                         },
                     }),
-                    format: swap_chain_desc.format,
+                    format: surface_config.format,
                     write_mask: wgpu::ColorWrites::ALL,
                 }],
             }),
@@ -685,7 +681,7 @@ impl EguiPlugin {
         deps::tracing::info!("updating egui texture");
         // we need to convert the texture into rgba_srgb format
         let mut pixels: Vec<u8> = Vec::with_capacity(egui_texture.pixels.len() * 4);
-        for srgba in egui_texture.srgba_pixels() {
+        for srgba in egui_texture.srgba_pixels(1.0) {
             pixels.push(srgba.r());
             pixels.push(srgba.g());
             pixels.push(srgba.b());
@@ -851,7 +847,7 @@ impl EguiPlugin {
         egui_frame_context: Res<EguiFrameContext>,
         msaa_resources: Res<msaa::MSAAResources>, // models: Query<(&Model)>,
     ) {
-        let swapchain_frame = active_render_context.swapchain_frame.take().unwrap();
+        let current_frame_view = active_render_context.current_frame_view.take().unwrap();
         {
             let color_attachments = {
                 let ops = wgpu::Operations {
@@ -867,11 +863,11 @@ impl EguiPlugin {
                         wgpu::RenderPassColorAttachment {
                             view: &msaa_framebuffer.view,
                             ops,
-                            resolve_target: Some(&swapchain_frame.output.view),
+                            resolve_target: Some(&current_frame_view),
                         }
                     } else {
                         wgpu::RenderPassColorAttachment {
-                            view: &swapchain_frame.output.view,
+                            view: &current_frame_view,
                             ops,
                             resolve_target: None,
                         }
@@ -947,8 +943,8 @@ impl EguiPlugin {
             pass.pop_debug_group();
         }
         active_render_context
-            .swapchain_frame
-            .replace(swapchain_frame);
+            .current_frame_view
+            .replace(current_frame_view);
     }
 }
 

@@ -9,6 +9,7 @@ use crate::{
     transform::{GlobalTransform, Transform},
 };
 
+#[derive(Component, Clone, Debug)]
 pub enum Light {
     Directional {
         color: math::Vec4,

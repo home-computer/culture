@@ -29,6 +29,7 @@ impl Plugin for GltfPlugin {
 pub struct GltfAsset {
     document: gltf::Document,
     buffers: Vec<gltf::buffer::Data>,
+    #[allow(dead_code)]
     images: Vec<gltf::image::Data>,
 }
 impl Asset for GltfAsset {}
@@ -48,15 +49,17 @@ impl LoadableAsset for GltfAsset {
 }
 
 #[derive(SystemParam)]
-pub struct LoadGltf<'a> {
-    // pub commands: Commands<'a>,
-    gltf_store: ResMut<'a, AssetStorage<GltfAsset>>,
-    asset_master: Res<'a, AssetMaster>,
-    default_mtr: Res<'a, DefaultStdMaterial>,
-    add_mesh: AddMeshes<'a>,
+pub struct LoadGltf<'w, 's> {
+    // pub commands: Commands<'w>,
+    gltf_store: ResMut<'w, AssetStorage<GltfAsset>>,
+    asset_master: Res<'w, AssetMaster>,
+    default_mtr: Res<'w, DefaultStdMaterial>,
+    add_mesh: AddMeshes<'w, 's>,
+    #[system_param(ignore)]
+    marker: std::marker::PhantomData<&'s ()>,
 }
 
-impl LoadGltf<'_> {
+impl LoadGltf<'_, '_> {
     /// Be sure to insert transforms to returned entts.
     pub fn load_gltf<P: AsRef<path::Path>>(
         &mut self,

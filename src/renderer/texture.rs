@@ -15,14 +15,16 @@ pub struct Texture {
 impl Asset for Texture {}
 
 #[derive(SystemParam)]
-pub struct AddTexture<'a> {
-    cmd_queue: Res<'a, wgpu::Queue>,
-    gpu_device: Res<'a, wgpu::Device>,
+pub struct AddTexture<'w, 's> {
+    cmd_queue: Res<'w, wgpu::Queue>,
+    gpu_device: Res<'w, wgpu::Device>,
     // asset_master: Res<'a, AssetMaster>,
-    texture_store: ResMut<'a, AssetStorage<Texture>>,
+    texture_store: ResMut<'w, AssetStorage<Texture>>,
+    #[system_param(ignore)]
+    marker: std::marker::PhantomData<&'s ()>,
 }
 
-impl AddTexture<'_> {
+impl AddTexture<'_, '_> {
     pub fn add_from_image(
         &mut self,
         name: impl Into<String>,
@@ -134,12 +136,12 @@ impl DepthBufferResources {
 
     pub fn create_texture(
         gpu_device: &wgpu::Device,
-        swap_chain_desc: &wgpu::SwapChainDescriptor,
+        surface_config: &wgpu::SurfaceConfiguration,
         sample_count: std::num::NonZeroU32,
     ) -> Texture {
         let size = wgpu::Extent3d {
-            width: swap_chain_desc.width,
-            height: swap_chain_desc.height,
+            width: surface_config.width,
+            height: surface_config.height,
             depth_or_array_layers: 1,
         };
         let desc = wgpu::TextureDescriptor {
@@ -178,7 +180,7 @@ impl DepthBufferResources {
 /*
 #[derive(SystemParam)]
 pub struct CreateDepthTexture<'a> {
-    pub swap_chain_desc: Res<'a, wgpu::SwapChainDescriptor>,
+    pub surface_config: Res<'a, wgpu::SurfaceConfiguration>,
     cmd_queue: Res<'a, wgpu::Queue>,
     gpu_device: Res<'a, wgpu::Device>,
     texture_store: ResMut<'a, AssetStorage<Texture>>,

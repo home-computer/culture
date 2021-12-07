@@ -1,7 +1,7 @@
 [package]
 name = "culture"
 version = "0.1.0"
-edition = "2018"
+edition = "2021"
 
 [features]
 default = ["dylink"]
@@ -21,5 +21,6 @@ resolver = "2"
 [profile.dev.package."*"]
 opt-level = 3
 
-[patch."https://github.com/gfx-rs/naga"]
+#[patch."https://github.com/gfx-rs/naga"]
+[patch.crates-io]
 naga = { path = "../naga" }

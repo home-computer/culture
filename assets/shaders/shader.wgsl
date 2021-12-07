@@ -17,8 +17,7 @@ struct CamUniform{
 };
 
 [[group(0), binding(0)]]
-var cam_uniform: CamUniform;
-
+var<uniform> cam_uniform: CamUniform;
 // -- -- BIND GROUP 1
 
 /// size (2 * 4) * 4  = 32 bytes
@@ -33,7 +32,7 @@ struct OmniLight{
     color: vec4<f32>;
     range: f32;
     radius: f32;
-    _padding: vec2<f32>;
+    padding: vec2<f32>;
 };
 
 /// size (4 + 4 + 4 + 1 + 1 + 1 + 1) * 4 = 64 bytes
@@ -83,7 +82,7 @@ struct StdMaterial{
 };
 
 [[group(2), binding(0)]]
-var material: StdMaterial;
+var<uniform> material: StdMaterial;
 
 // -- VERTEX SHADER STUFF
 
@@ -346,7 +345,7 @@ struct TransparentFragOutput{
     [[location(1)]] alpha: vec4<f32>;
 };
 
-fn wboit_w1(z: f32, _: f32) -> f32 {
+fn wboit_w1(z: f32, IGNORE: f32) -> f32 {
     return clamp(
         10.0 / (0.00001 + pow(z / 5.0, 2.0) + pow(z / 200.0, 6.0)),
         0.01,
@@ -354,7 +353,7 @@ fn wboit_w1(z: f32, _: f32) -> f32 {
     );
 }
 
-fn wboit_w2(z: f32, _: f32) -> f32 {
+fn wboit_w2(z: f32, IGNORE: f32) -> f32 {
     return clamp(
         10.0 / (0.00001 + pow(z / 10.0, 3.0) + pow(z / 200.0, 6.0)),
         0.01,
@@ -362,7 +361,7 @@ fn wboit_w2(z: f32, _: f32) -> f32 {
     );
 }
 
-fn wboit_w3(z: f32, _: f32) -> f32 {
+fn wboit_w3(z: f32, IGNORE: f32) -> f32 {
     return clamp(
         0.03 / (0.00001 + pow(z / 200.0, 6.0)),
         0.01,
@@ -371,7 +370,7 @@ fn wboit_w3(z: f32, _: f32) -> f32 {
 }
 
 // hopeless
-fn wboit_w4(z: f32, _: f32) -> f32 {
+fn wboit_w4(z: f32, IGNORE: f32) -> f32 {
     return max(
         pow(10.0, -2.0),
         3000.0 * pow(1.0 - z, 3.0)
@@ -394,7 +393,7 @@ fn wboit_w6(z: f32, a: f32) -> f32 {
     return clamp(a * b * 9000000.0, 0.02, 300.0);
 }
 
-fn wboit_w7(z: f32, _: f32) -> f32 {
+fn wboit_w7(z: f32, IGNORE: f32) -> f32 {
     let a = 1.0 - z; 
     let a = a * a;
     return max(0.01, 3000000.0 * a);

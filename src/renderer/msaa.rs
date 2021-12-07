@@ -1,6 +1,8 @@
 use deps::*;
 
-#[derive(Debug, Clone, Copy)]
+use bevy::ecs::{self as bevy_ecs, prelude::*};
+
+#[derive(Debug, Clone, Copy, Component)]
 pub struct MSAASettings {
     pub sample_count: std::num::NonZeroU32,
 }
@@ -26,11 +28,11 @@ impl MSAAFramebuffer {
     pub fn new(
         sample_count: std::num::NonZeroU32,
         gpu_device: &wgpu::Device,
-        swapchain_desc: &wgpu::SwapChainDescriptor,
+        surface_config: &wgpu::SurfaceConfiguration,
     ) -> Self {
         let multisampled_texture_extent = wgpu::Extent3d {
-            width: swapchain_desc.width,
-            height: swapchain_desc.height,
+            width: surface_config.width,
+            height: surface_config.height,
             depth_or_array_layers: 1,
         };
         let multisampled_frame_descriptor = wgpu::TextureDescriptor {
@@ -38,7 +40,7 @@ impl MSAAFramebuffer {
             mip_level_count: 1,
             sample_count: sample_count.into(),
             dimension: wgpu::TextureDimension::D2,
-            format: swapchain_desc.format,
+            format: surface_config.format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             label: Some("msaa_framebuffer"),
         };

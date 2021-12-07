@@ -5,7 +5,7 @@ struct EguiUniform{
 };
 
 [[group(0), binding(0)]]
-var egui_uniform: EguiUniform;
+var<uniform> egui_uniform: EguiUniform;
 
 struct VertexOutput{
     [[builtin(position)]] position: vec4<f32>;

@@ -76,7 +76,7 @@ pub struct InstancedMesh {
     pub mesh: Mesh,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Component)]
 pub struct InstancedMeshRef {
     pub mesh_id: AssetId,
     pub instance_id: u32,
@@ -104,7 +104,7 @@ impl InstancedMaterial {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Component)]
 pub struct InstancedMaterialRef {
     pub material_id: AssetId,
     pub instance_id: u32,
@@ -144,7 +144,7 @@ impl VisibleBundle {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Component)]
 pub struct Model {
     pub visible: bool,
     pub mesh_ref: InstancedMeshRef,

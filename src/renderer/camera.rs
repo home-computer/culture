@@ -1,13 +1,9 @@
 use std::ops::Deref;
 
-use deps::{
-    bevy::ecs::{
-        self as bevy_ecs,
-        prelude::{Bundle, Entity, Query, Res},
-    },
-    bytemuck::{self, Pod, Zeroable},
-    wgpu,
-};
+use deps::*;
+
+use bevy::ecs::{self as bevy_ecs, prelude::*};
+use bytemuck::{self, Pod, Zeroable};
 
 use crate::{
     math,
@@ -37,7 +33,7 @@ impl CamUniform {
         };
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Component)]
 pub enum CameraProjection {
     Ortho {
         near: f64, // hither

@@ -1,5 +1,7 @@
+use deps::*;
+
+use bevy::ecs as bevy_ecs;
 use bitflags::bitflags;
-use deps::{bevy::ecs as bevy_ecs, *};
 
 use super::instances::{InstancedMaterial, InstancedMaterialRef};
 use crate::math;
@@ -96,13 +98,15 @@ pub struct DefaultStdMaterial {
 use crate::asset::AssetStorage;
 use bevy::{ecs::prelude::*, ecs::system::SystemParam};
 #[derive(SystemParam)]
-pub struct AddStdMtr<'a> {
-    gpu_device: Res<'a, wgpu::Device>,
-    mtr_store: ResMut<'a, AssetStorage<InstancedMaterial>>,
-    default_mtr: Res<'a, DefaultStdMaterial>,
+pub struct AddStdMtr<'w, 's> {
+    gpu_device: Res<'w, wgpu::Device>,
+    mtr_store: ResMut<'w, AssetStorage<InstancedMaterial>>,
+    default_mtr: Res<'w, DefaultStdMaterial>,
+    #[system_param(ignore)]
+    marker: std::marker::PhantomData<&'s ()>,
 }
 
-impl AddStdMtr<'_> {
+impl AddStdMtr<'_, '_> {
     pub fn add_std_material(
         &mut self,
         desc: StdMaterialDesc,

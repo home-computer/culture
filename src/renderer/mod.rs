@@ -8,17 +8,12 @@ use bevy::ecs::{
 };
 use futures_lite::future::block_on;
 use tracing::{error, trace_span};
-use winit::window::Window;
 
 use std::ops::{Deref, DerefMut};
 
-use crate::{
-    asset::AssetStorage,
-    event::{EventReader, EventWriter},
-    math, AppBevy, Plugin,
-};
+use crate::{asset::AssetStorage, math, AppBevy, Plugin};
 
-use crate::CoreStage;
+use crate::{CoreStage, WinitWindow};
 
 use self::{
     camera::{ActiveCamera, CameraProjection},
@@ -39,7 +34,8 @@ pub mod wboit;
 #[derive(Default)]
 pub struct ActiveRenderContext {
     cmd_encoder: Option<wgpu::CommandEncoder>,
-    swapchain_frame: Option<wgpu::SwapChainFrame>,
+    current_frame: Option<wgpu::SurfaceTexture>,
+    current_frame_view: Option<wgpu::TextureView>,
 }
 
 #[derive(Debug, Hash, PartialEq, Eq, Clone, SystemLabel)]
@@ -101,10 +97,10 @@ impl Plugin for RendererPlugin {
 }
 
 impl RendererPlugin {
-    fn setup_wgpu(mut commands: Commands, window: Res<Window>) {
+    fn setup_wgpu(mut commands: Commands, window: Res<WinitWindow>) {
         block_on(async {
             let surface_size = {
-                let window_size = window.inner_size();
+                let window_size = window.0.inner_size();
                 math::uvec2(window_size.width, window_size.height)
             };
             // -- setup devices
@@ -112,11 +108,12 @@ impl RendererPlugin {
             // The instance is a handle to our GPU
             // BackendBit::PRIMARY => Vulkan + Metal + DX12 + Browser WebGPU
             let wgpu_instance = wgpu::Instance::new(wgpu::Backends::PRIMARY);
-            let drawing_surface = unsafe { wgpu_instance.create_surface(window.deref()) };
+            let drawing_surface = unsafe { wgpu_instance.create_surface(&window.0) };
             let wgpu_adapter = wgpu_instance
                 .request_adapter(&wgpu::RequestAdapterOptions {
                     power_preference: wgpu::PowerPreference::default(),
                     compatible_surface: Some(&drawing_surface),
+                    ..Default::default()
                 })
                 .await
                 .ok_or_else(|| Error::msg("unable to request adapter"))
@@ -126,7 +123,9 @@ impl RendererPlugin {
                 .request_device(
                     &wgpu::DeviceDescriptor {
                         features: wgpu::Features::empty(),
-                        limits: wgpu::Limits::default(),
+                        limits: wgpu::Limits::downlevel_defaults()
+                            .using_resolution(wgpu_adapter.limits()),
+                        // limits: wgpu::Limits::default(),
                         // shader_validation: true,
                         label: Some("Screen"),
                     },
@@ -135,11 +134,11 @@ impl RendererPlugin {
                 .await
                 .unwrap();
 
-            let swapchain_format = wgpu_adapter
-                .get_swap_chain_preferred_format(&drawing_surface)
+            let swapchain_format = drawing_surface
+                .get_preferred_format(&wgpu_adapter)
                 .expect("unable to get preferred swapchain format");
 
-            let swap_chain_desc = wgpu::SwapChainDescriptor {
+            let surface_config = wgpu::SurfaceConfiguration {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 format: swapchain_format,
                 //format: wgpu::TextureFormat::Bgra8UnormSrgb,
@@ -148,10 +147,10 @@ impl RendererPlugin {
                 present_mode: wgpu::PresentMode::Fifo,
             };
 
-            let swap_chain = gpu_device.create_swap_chain(&drawing_surface, &swap_chain_desc);
+            drawing_surface.configure(&gpu_device, &surface_config);
+
             commands.insert_resource(wgpu_instance);
-            commands.insert_resource(swap_chain_desc);
-            commands.insert_resource(swap_chain);
+            commands.insert_resource(surface_config);
             commands.insert_resource(drawing_surface);
             commands.insert_resource(wgpu_adapter);
             commands.insert_resource(gpu_device);
@@ -162,13 +161,31 @@ impl RendererPlugin {
     fn setup_encoder(
         mut active_context: NonSendMut<ActiveRenderContext>,
         gpu_device: Res<wgpu::Device>,
-        swap_chain: Res<wgpu::SwapChain>,
+        surface: Res<wgpu::Surface>,
         surface_size: Res<DrawingSurfaceSize>,
         mut resize_events: EventWriter<SurfaceResizeEvent>,
     ) -> ShouldRun {
-        match swap_chain.get_current_frame() {
-            Ok(frame) => {
-                active_context.swapchain_frame.replace(frame);
+        /*{
+            // band-aid over https://github.com/gfx-rs/wgpu/issues/2038
+            let view = active_context.current_frame_view.take();
+            let encoder = active_context.cmd_encoder.take();
+            if let Some(frame) = active_context.current_frame.take() {
+                if !frame.presented{
+                    let view = view.unwrap();
+                    let encoder = encoder.unwrap();
+                }
+            }
+        }*/
+        match surface.get_current_texture() {
+            Ok(surface_texture) => {
+                let frame_view =
+                    surface_texture
+                        .texture
+                        .create_view(&wgpu::TextureViewDescriptor {
+                            ..Default::default()
+                        });
+                active_context.current_frame.replace(surface_texture);
+                active_context.current_frame_view.replace(frame_view);
                 active_context.cmd_encoder.replace(
                     gpu_device
                         .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None }),
@@ -176,21 +193,21 @@ impl RendererPlugin {
                 ShouldRun::Yes
             }
             // Recreate the swap_chain if lost or outdated
-            Err(wgpu::SwapChainError::Outdated) => {
+            Err(wgpu::SurfaceError::Outdated) => {
                 // assumes resize event has been emitted elsewhere
                 deps::tracing::trace!("swap chain outdated, waiting till next frame");
                 ShouldRun::No
             }
-            Err(wgpu::SwapChainError::Lost) => {
+            Err(wgpu::SurfaceError::Lost) => {
                 deps::tracing::trace!("swap chain lost, emitting resize event");
                 resize_events.send(SurfaceResizeEvent(surface_size.size));
                 ShouldRun::No
             }
             // The system is out of memory, we should probably quit
-            Err(wgpu::SwapChainError::OutOfMemory) => {
+            Err(wgpu::SurfaceError::OutOfMemory) => {
                 panic!("out of memory: unable to allocate new frame")
             }
-            Err(wgpu::SwapChainError::Timeout) => {
+            Err(wgpu::SurfaceError::Timeout) => {
                 error!("timeout trying to get current frame's from swap chain");
                 ShouldRun::No
             }
@@ -207,10 +224,13 @@ impl RendererPlugin {
             cmd_queue.submit(Some(cmd_encoder.finish()))
         }
         // take frame and drop it
-        if let Some(_frame) = active_cmd_encoder.swapchain_frame.take() {}
+        if let Some(frame) = active_cmd_encoder.current_frame.take() {
+            frame.present();
+        }
     }
 }
 
+#[derive(Component)]
 pub struct DrawingSurfaceSize {
     pub size: math::UVec2,
     /// HiDPI scale factor.
@@ -223,7 +243,9 @@ impl DrawingSurfaceSize {
     }
 }
 
+#[derive(Component)]
 pub struct SurfaceResizeEvent(pub math::UVec2);
+
 impl Deref for SurfaceResizeEvent {
     type Target = math::UVec2;
 
@@ -235,9 +257,8 @@ impl Deref for SurfaceResizeEvent {
 // FIXME: make this modular
 #[allow(clippy::too_many_arguments)]
 fn resize_event_handler(
-    mut commands: Commands,
     mut resize_events: EventReader<SurfaceResizeEvent>,
-    mut swap_chain_desc: ResMut<wgpu::SwapChainDescriptor>,
+    mut surface_config: ResMut<wgpu::SurfaceConfiguration>,
     gpu_device: Res<wgpu::Device>,
     cmd_queue: Res<wgpu::Queue>,
     drawing_surface: Res<wgpu::Surface>,
@@ -254,10 +275,10 @@ fn resize_event_handler(
     if let Some(SurfaceResizeEvent(surface_size)) = resize_events.iter().last() {
         //  if let Some(SurfaceResizeEvent(surface_size)) = surface_size {
 
-        swap_chain_desc.width = surface_size.x;
-        swap_chain_desc.height = surface_size.y;
-        commands.insert_resource(gpu_device.create_swap_chain(&drawing_surface, &swap_chain_desc));
+        surface_config.width = surface_size.x;
+        surface_config.height = surface_size.y;
         surface_size_res.size = *surface_size;
+        drawing_surface.configure(&gpu_device, &surface_config);
 
         // - - - main render pass stuff
         let mut projection = cameras
@@ -277,16 +298,15 @@ fn resize_event_handler(
                 .replace(msaa::MSAAFramebuffer::new(
                     msaa_settings.sample_count,
                     &gpu_device,
-                    &swap_chain_desc,
+                    &surface_config,
                 ));
         }
         depth_buffer_resources.texture = DepthBufferResources::create_texture(
             &gpu_device,
-            &swap_chain_desc,
+            &surface_config,
             msaa_settings.sample_count,
         );
-        *wboit_resoruces =
-            wboit::WboitResources::new(&msaa_settings, &gpu_device, &swap_chain_desc);
+        *wboit_resoruces = wboit::WboitResources::new(&msaa_settings, &gpu_device, &surface_config);
         cmd_queue.write_buffer(
             &egui_resources.uniform_buffer.buffer,
             0,

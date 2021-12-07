@@ -1,17 +1,18 @@
 //! A copy of bevy_transform except in double presicion
 
+use deps::*;
+
+use bevy::ecs::{
+    self as bevy_ecs,
+    prelude::*,
+    system::{Command, EntityCommands},
+};
+use serde::{self, Deserialize, Serialize};
+use smallvec::{smallvec, SmallVec};
+
 use std::{
     collections::HashMap,
     ops::{Deref, DerefMut, Index, IndexMut},
-};
-
-use deps::{
-    bevy::ecs::{
-        prelude::*,
-        system::{Command, EntityCommands},
-    },
-    serde::{self, Deserialize, Serialize},
-    smallvec::{smallvec, SmallVec},
 };
 
 use crate::{
@@ -90,7 +91,7 @@ macro_rules! impl_transform {
     };
 }
 
-#[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Clone, Serialize, Deserialize, Component)]
 #[serde(crate = "self::serde")]
 pub struct Transform {
     pub translation: DVec3,
@@ -99,7 +100,7 @@ pub struct Transform {
 }
 impl_transform!(Transform);
 
-#[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Clone, Serialize, Deserialize, Component)]
 #[serde(crate = "self::serde")]
 /// Don't ever manually modify components of this type.
 pub struct GlobalTransform {
@@ -175,7 +176,7 @@ impl From<&GlobalTransform> for Transform {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Component)]
 pub struct Parent {
     entity_id: Entity,
 }
@@ -207,7 +208,7 @@ impl PreviousParent {
     }
 }
  */
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Component)]
 /// Not meant for manual construction.
 /// The heirarchy maintainance system will add it where appropriate. Watch out for the frame delays!
 pub struct Children {
@@ -287,15 +288,15 @@ impl TransformPlugin {
         mut commands: Commands,
         de_parented: RemovedComponents<Parent>,
         mut queries: QuerySet<(
-            Query<&mut Children>,                       // all parents
-            Query<(Entity, &Parent), (Added<Parent>,)>, // new children
-            Query<(Entity, &Children), (Changed<Children>,)>, // modified parents
-                                                        // Query<(Entity,), Without<Parent>>,                         // orphaned children
+            QueryState<&mut Children>,                       // all parents
+            QueryState<(Entity, &Parent), (Added<Parent>,)>, // new children
+            QueryState<(Entity, &Children), (Changed<Children>,)>, // modified parents
+                                                             // Query<(Entity,), Without<Parent>>,                         // orphaned children
         )>,
     ) {
         // remove deparented children from the `Children` set of their parenets
         {
-            let all_parents = queries.q0_mut();
+            let mut all_parents = queries.q0();
             for entt in de_parented.iter() {
                 if let Ok(mut children_set) = all_parents.get_mut(entt) {
                     children_set.retain(|e| *e != entt);
@@ -312,7 +313,7 @@ impl TransformPlugin {
                     .push(new_child);
             }
             for (parent, new_children) in newly_parented.into_iter() {
-                if let Ok(mut children_set) = queries.q0_mut().get_mut(parent) {
+                if let Ok(mut children_set) = queries.q0().get_mut(parent) {
                     debug_assert!(new_children.iter().all(|e| !children_set.contains(e)));
                     children_set.extend(new_children.iter().cloned());
                 } else {
@@ -485,7 +486,7 @@ pub trait DespawnRecursiveExt {
     fn despawn_recursive(&mut self);
 }
 
-impl<'a, 'b> DespawnRecursiveExt for EntityCommands<'a, 'b> {
+impl<'w, 's, 'a> DespawnRecursiveExt for EntityCommands<'w, 's, 'a> {
     /// Despawns the provided entity and its children.
     fn despawn_recursive(&mut self) {
         let entity = self.id();

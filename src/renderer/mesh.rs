@@ -27,6 +27,7 @@ pub struct MeshVertex {
     bitangent: [f32; 3],
      */
 }
+
 impl Vertex for MeshVertex {
     fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
         wgpu::VertexBufferLayout {
@@ -103,12 +104,14 @@ pub struct MeshIndices {
 }
 
 #[derive(SystemParam)]
-pub struct AddMeshes<'a> {
-    gpu_device: Res<'a, wgpu::Device>,
-    mesh_store: ResMut<'a, AssetStorage<InstancedMesh>>,
+pub struct AddMeshes<'w, 's> {
+    gpu_device: Res<'w, wgpu::Device>,
+    mesh_store: ResMut<'w, AssetStorage<InstancedMesh>>,
+    #[system_param(ignore)]
+    marker: std::marker::PhantomData<&'s ()>,
 }
 
-impl AddMeshes<'_> {
+impl AddMeshes<'_, '_> {
     pub fn add_mesh(
         &mut self,
         name: impl Into<String>,

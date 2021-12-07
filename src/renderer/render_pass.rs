@@ -49,7 +49,7 @@ impl MainRenderPassPlugin {
     #[allow(clippy::too_many_arguments)]
     pub fn setup_render_pass(
         mut commands: Commands,
-        swap_chain_desc: Res<wgpu::SwapChainDescriptor>,
+        surface_config: Res<wgpu::SurfaceConfiguration>,
         gpu_device: Res<wgpu::Device>,
         asset_master: Res<AssetMaster>,
         mut shaders_assets: ResMut<AssetStorage<wgpu::ShaderModule>>,
@@ -154,7 +154,7 @@ impl MainRenderPassPlugin {
                     frame_buffer: Some(msaa::MSAAFramebuffer::new(
                         msaa_settings.sample_count,
                         &gpu_device,
-                        &swap_chain_desc,
+                        &surface_config,
                     )),
                 }
             }
@@ -162,7 +162,7 @@ impl MainRenderPassPlugin {
         let depth_buffer = {
             let texture = DepthBufferResources::create_texture(
                 &gpu_device,
-                &swap_chain_desc,
+                &surface_config,
                 msaa_settings.sample_count,
             );
 
@@ -233,7 +233,7 @@ impl MainRenderPassPlugin {
             gpu_device.create_bind_group_layout(&StdMaterial::BIND_GROUP_LAYOUT_DESC);
 
         let wboit_resoruces =
-            wboit::WboitResources::new(&msaa_settings, &gpu_device, &swap_chain_desc);
+            wboit::WboitResources::new(&msaa_settings, &gpu_device, &surface_config);
 
         let (opaque_pipeline, transparent_pipeline, wboit_resolve_pipeline) = {
             let shader_handle = {
@@ -288,7 +288,7 @@ impl MainRenderPassPlugin {
                     fragment: Some(wgpu::FragmentState {
                         module: shader,
                         entry_point: "fs_main_opaque",
-                        targets: &[swap_chain_desc.format.into()],
+                        targets: &[surface_config.format.into()],
                     }),
                     primitive: wgpu::PrimitiveState {
                         front_face: wgpu::FrontFace::Ccw,
@@ -326,7 +326,7 @@ impl MainRenderPassPlugin {
                                     },
                                 }),
                                 write_mask: wgpu::ColorWrites::ALL,
-                                format: swap_chain_desc.format,
+                                format: surface_config.format,
                             },
                             wgpu::ColorTargetState {
                                 blend: Some(wgpu::BlendState {
@@ -394,7 +394,7 @@ impl MainRenderPassPlugin {
                                 },
                             }),
                             write_mask: wgpu::ColorWrites::ALL,
-                            format: swap_chain_desc.format,
+                            format: surface_config.format,
                         }],
                     }),
                     primitive: wgpu::PrimitiveState {
@@ -485,7 +485,7 @@ impl MainRenderPassPlugin {
     ) {
         // we use the framebuffer and reinsert it after
         // users are dropped
-        let swapchain_frame = active_render_context.swapchain_frame.take().unwrap();
+        let current_frame_view = active_render_context.current_frame_view.take().unwrap();
         {
             // opaque pass
 
@@ -509,11 +509,11 @@ impl MainRenderPassPlugin {
                             wgpu::RenderPassColorAttachment {
                                 view: &msaa_framebuffer.view,
                                 ops,
-                                resolve_target: Some(&swapchain_frame.output.view),
+                                resolve_target: Some(&current_frame_view),
                             }
                         } else {
                             wgpu::RenderPassColorAttachment {
-                                view: &swapchain_frame.output.view,
+                                view: &current_frame_view,
                                 ops,
                                 resolve_target: None,
                             }
@@ -702,11 +702,11 @@ impl MainRenderPassPlugin {
                             wgpu::RenderPassColorAttachment {
                                 view: &msaa_framebuffer.view,
                                 ops,
-                                resolve_target: Some(&swapchain_frame.output.view),
+                                resolve_target: Some(&current_frame_view),
                             }
                         } else {
                             wgpu::RenderPassColorAttachment {
-                                view: &swapchain_frame.output.view,
+                                view: &current_frame_view,
                                 ops,
                                 resolve_target: None,
                             }
@@ -734,8 +734,8 @@ impl MainRenderPassPlugin {
             cmd_encoder.pop_debug_group();
         }
         active_render_context
-            .swapchain_frame
-            .replace(swapchain_frame);
+            .current_frame_view
+            .replace(current_frame_view);
     }
 }
 

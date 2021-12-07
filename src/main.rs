@@ -12,13 +12,13 @@ use deps::*;
 use bevy::ecs::{
     self as bevy_ecs,
     component::Component,
+    event::{EventReader, Events},
     prelude::*,
-    schedule::{IntoSystemDescriptor, ReportExecutionOrderAmbiguities, RunOnce},
+    schedule::{IntoSystemDescriptor, RunOnce},
 };
 use parking_lot::RwLock;
 use smartstring::alias::String;
 use tracing::subscriber::set_global_default as set_global_default_tracing_subscriber;
-use tracing_subscriber::{fmt, EnvFilter};
 use winit::{
     event as winint_event, event_loop,
     window::{self, WindowId},
@@ -35,7 +35,6 @@ use asset::{
     gltf::{GltfPlugin, LoadGltf},
     AssetsPlugin,
 };
-use event::{EventReader, Events};
 use renderer::{
     camera::{ActiveCamera, CameraBundle, CameraProjection},
     egui::{EguiCommandContext, EguiPlugin},
@@ -51,7 +50,6 @@ use transform::{GlobalTransform, Parent, Transform, TransformPlugin};
 
 pub mod asset;
 // pub mod ecs;
-pub mod event;
 pub mod math;
 pub mod renderer;
 pub mod transform;
@@ -173,15 +171,13 @@ const CUBE_INDICES: [u16; 36] = [
 ];
 
 fn main() -> anyhow::Result<()> {
-    let subscriber = fmt()
+    if std::env::var("RUST_LOG").is_err() {
+        std::env::set_var("RUST_LOG", "INFO");
+    }
+    let subscriber = tracing_subscriber::fmt()
         .pretty()
         .compact()
         .with_timer(deps::tracing_subscriber::fmt::time::uptime())
-        // setup the env filter
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-            // if not found in env, just set a default at INFO level
-            EnvFilter::from_default_env().add_directive(deps::tracing::Level::INFO.into())
-        }))
         // completes the builder.
         .finish();
     tracing_log::LogTracer::init().unwrap();
@@ -218,7 +214,10 @@ fn main() -> anyhow::Result<()> {
         .run();
 }
 
+#[derive(Component)]
 pub struct RotationMark;
+
+#[derive(Component)]
 pub struct LightRotationMark;
 
 fn add_shit_to_draw(
@@ -266,7 +265,7 @@ fn add_shit_to_draw(
     };
 
     {
-        let moved = tparent_cube_model.clone();
+        let moved = tparent_cube_model;
         commands.spawn_batch(
             (-50..50)
                 .into_iter()
@@ -341,7 +340,7 @@ fn add_shit_to_draw(
                 ..Default::default()
             },
         ))
-        .insert(cube_mesh.clone());
+        .insert(cube_mesh);
     /*
      *.insert_bundle((
      *    Model {
@@ -429,7 +428,7 @@ fn rotate_lights_system(
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, Component)]
 pub struct CameraMovementSettings {
     linear_speed: f64,
     angular_speed: f64,
@@ -452,11 +451,11 @@ fn move_camera_system(
         let mut shift_on = cam_settings.shift_on;
 
         for event in key_events.iter() {
-            let amount = match event.state {
+            let amount = match event.0.state {
                 winint_event::ElementState::Pressed => 1,
                 winint_event::ElementState::Released => -1,
             };
-            if let Some(key) = event.virtual_keycode {
+            if let Some(key) = event.0.virtual_keycode {
                 match key {
                     // inverse z dir since cam faces backward
                     winint_event::VirtualKeyCode::W => linear_input.z -= amount,
@@ -567,12 +566,14 @@ pub trait Plugin {
     }
 }
 
+#[derive(Component)]
 pub struct Time {
     since_startup: Duration,
     delta_t: Duration,
     frame_number: u64,
 }
 
+#[derive(Component)]
 struct FrameTime(f64);
 
 pub struct AppBevy {
@@ -583,9 +584,21 @@ pub struct AppBevy {
     last_render_time: Instant,
 }
 
+#[derive(Component)]
 pub struct AppExitEvent;
-pub type KeyboardInputEvent = winint_event::KeyboardInput;
-pub type WinitEvent = winint_event::Event<'static, ()>;
+#[derive(Component)]
+pub struct KeyboardInputEvent(winint_event::KeyboardInput);
+
+#[derive(Component)]
+pub struct WinitEvent(winint_event::Event<'static, ()>);
+
+#[derive(Component)]
+pub struct WinitWindow(winit::window::Window);
+#[derive(Component)]
+pub struct WinitWindowId(winit::window::WindowId);
+
+#[derive(Component)]
+#[allow(dead_code)]
 pub struct WinitWindowEvent {
     window_id: WindowId,
     event: winint_event::WindowEvent<'static>,
@@ -641,7 +654,7 @@ impl AppBevy {
             event_loop: Some(event_loop),
             last_render_time: Instant::now(),
         }
-        .with_resource(window.id())
+        .with_resource(WinitWindowId(window.id()))
         .with_resource(DrawingSurfaceSize {
             scale_factor: window.scale_factor(),
             size: {
@@ -649,8 +662,8 @@ impl AppBevy {
                 math::uvec2(window_size.width, window_size.height)
             },
         })
-        .with_resource(window)
-        .with_resource(ReportExecutionOrderAmbiguities)
+        .with_resource(WinitWindow(window))
+        // .with_resource(ReportExecutionOrderAmbiguities)
         .with_event::<AppExitEvent>()
         .with_event::<WinitEvent>()
         .with_event::<WinitWindowEvent>()
@@ -786,7 +799,7 @@ impl AppBevy {
                 deps::tracing::warn!("non static winit event");
                 return;
             };
-            winit_events.push(event.clone());
+            winit_events.push(WinitEvent(event.clone()));
             {
                 let app_exit_events = self.get_event_store::<AppExitEvent>().unwrap();
                 if app_exit_events
@@ -807,7 +820,7 @@ impl AppBevy {
                         window_id,
                         event: event.clone(),
                     });
-                    if window_id == *self.world.get_resource::<WindowId>().unwrap() {
+                    if window_id == self.world.get_resource::<WinitWindowId>().unwrap().0 {
                         match event {
                             WindowEvent::CloseRequested => self
                                 .get_event_store::<AppExitEvent>()
@@ -815,9 +828,7 @@ impl AppBevy {
                                 .send(AppExitEvent),
                             WindowEvent::KeyboardInput { input, .. } => {
                                 if let Some(key_kode) = input.virtual_keycode {
-                                    if let ElementState::Released = input.state {
-                                        key_events.insert(key_kode, input);
-                                    } else if !key_events.contains_key(&key_kode) {
+                                    if ElementState::Released == input.state || !key_events.contains_key(&key_kode) {
                                         key_events.insert(key_kode, input);
                                     }
                                 } else {
@@ -836,7 +847,7 @@ impl AppBevy {
                     {
                         let mut store = self.get_event_store::<KeyboardInputEvent>().unwrap();
                         for (_, event) in key_events.drain() {
-                            store.send(event);
+                            store.send(KeyboardInputEvent(event));
                         }
                     }
                     {

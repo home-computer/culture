@@ -1,4 +1,3 @@
-use deps::anyhow::Result;
 use std::{
     borrow::Cow,
     collections::HashMap,
@@ -6,6 +5,12 @@ use std::{
     marker::PhantomData,
     path::{self, PathBuf},
 };
+
+use deps::*;
+
+use anyhow::Result;
+use bevy::ecs as bevy_ecs;
+use bevy_ecs::prelude::*;
 
 mod assets;
 pub mod gltf;
@@ -67,6 +72,7 @@ impl<T> Clone for AssetHandle<T> {
     }
 }
 
+#[derive(Component)]
 pub struct AssetStorage<T: Asset> {
     last_asset_id: u64,
     assets: HashMap<AssetId, T>,
@@ -144,6 +150,7 @@ impl<T: LoadableAsset> AssetStorage<T> {
     }
 }
 
+#[derive(Component)]
 pub struct AssetMaster {
     pub loader: AssetLoader,
 }
